@@ -4,6 +4,7 @@ import java.security.Principal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -16,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -44,6 +46,21 @@ class LedgerController {
                  @NotNull @Pattern(regexp = "UPI|Cash|Card|Bank") String payment,
                  @NotNull LocalDate spentOn, @NotNull @Size(max = 400) String note, @Min(0) int revision) {}
     record Statement(List<Expense> expenses, long previousTotal) {}
+    record PaymentTotal(int count, long paise) {
+        PaymentTotal plus(PaymentTotal other) {
+            return new PaymentTotal(count + other.count, paise + other.paise);
+        }
+    }
+    record Summary(List<Expense> expenses, long previousTotal, long total, int count, long[] daily,
+                   Map<String, Long> categories, Map<String, PaymentTotal> payments) {}
+    private record SpendGroup(LocalDate spentOn, String category, String payment, int entries, long paise) {}
+
+    // Unlike /session, a container probe must not allocate a session or CSRF token.
+    @GetMapping("/health")
+    Map<String, String> health() {
+        db.sql("SELECT 1").query(Integer.class).single();
+        return Map.of("status", "UP");
+    }
 
     @GetMapping("/session")
     Session session(Principal user, CsrfToken token) {
@@ -83,20 +100,55 @@ class LedgerController {
             FROM expenses WHERE org_id = ?
             """;
 
-    @GetMapping("/organizations/{org}/expenses")
-    Statement month(@PathVariable long org, @RequestParam String month) {
+    private static final String MONTHLY = """
+            AND deleted = FALSE AND spent_on >= ? AND spent_on < ?
+            """;
+    private static final String ORDERED = EXPENSES + MONTHLY + "ORDER BY spent_on DESC, created_at DESC, id";
+
+    private LocalDate startOfMonth(long org, String month) {
         requireOrg(org);
         if (!month.matches("20[0-9]{2}-(0[1-9]|1[0-2])")) throw new IllegalArgumentException();
-        LocalDate start = YearMonth.parse(month).atDay(1);
-        var entries = db.sql(EXPENSES + """
-                AND deleted = FALSE AND spent_on >= ? AND spent_on < ?
-                ORDER BY spent_on DESC, created_at DESC, id
-                """).params(org, start, start.plusMonths(1)).query(Expense.class).list();
-        long previous = db.sql("""
-                SELECT COALESCE(SUM(paise), 0) FROM expenses
-                WHERE org_id = ? AND deleted = FALSE AND spent_on >= ? AND spent_on < ?
-                """).params(org, start.minusMonths(1), start).query(Long.class).single();
-        return new Statement(entries, previous);
+        return YearMonth.parse(month).atDay(1);
+    }
+
+    private long previousTotal(long org, LocalDate start) {
+        return db.sql("SELECT COALESCE(SUM(paise), 0) FROM expenses WHERE org_id = ? " + MONTHLY)
+                .params(org, start.minusMonths(1), start).query(Long.class).single();
+    }
+
+    @GetMapping("/organizations/{org}/expenses")
+    Statement month(@PathVariable long org, @RequestParam String month) {
+        LocalDate start = startOfMonth(org, month);
+        var entries = db.sql(ORDERED).params(org, start, start.plusMonths(1)).query(Expense.class).list();
+        return new Statement(entries, previousTotal(org, start));
+    }
+
+    @GetMapping("/organizations/{org}/summary")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    Summary summary(@PathVariable long org, @RequestParam String month) {
+        LocalDate start = startOfMonth(org, month);
+        LocalDate end = start.plusMonths(1);
+        var recent = db.sql(ORDERED + " FETCH FIRST 6 ROWS ONLY")
+                .params(org, start, end).query(Expense.class).list();
+        // Aggregate before reading into Java, so notes and titles stay out of the totals query.
+        var groups = db.sql("""
+                SELECT spent_on, category, payment, COUNT(*) AS entries, SUM(paise) AS paise
+                FROM expenses WHERE org_id = ?
+                """ + MONTHLY + "GROUP BY spent_on, category, payment")
+                .params(org, start, end).query(SpendGroup.class).list();
+        long[] daily = new long[start.lengthOfMonth()];
+        var categories = new HashMap<String, Long>();
+        var payments = new HashMap<String, PaymentTotal>();
+        long total = 0;
+        int count = 0;
+        for (var group : groups) {
+            total += group.paise();
+            count += group.entries();
+            daily[group.spentOn().getDayOfMonth() - 1] += group.paise();
+            categories.merge(group.category(), group.paise(), Long::sum);
+            payments.merge(group.payment(), new PaymentTotal(group.entries(), group.paise()), PaymentTotal::plus);
+        }
+        return new Summary(recent, previousTotal(org, start), total, count, daily, categories, payments);
     }
 
     @GetMapping("/organizations/{org}/trash")

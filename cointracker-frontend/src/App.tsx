@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { Building2, CalendarDays, ChartPie, Check, ChevronDown, ChevronRight, CloudOff,
   LayoutDashboard, LogOut, PencilLine, Plus, ReceiptText, RotateCcw, Settings, Smartphone, Trash2 } from 'lucide-react'
-import { api, currentMonth, dateText, message, money, SignedOut } from './ledger'
-import type { Category, Expense, Org, Session, Statement } from './ledger'
+import { api, currentMonth, dateText, download, message, money, SignedOut } from './ledger'
+import type { Category, Expense, MonthlySummary, Org, Session, Statement } from './ledger'
 import { Brand, Dialog, EntryForm, Install, Login, MonthPicker, OrgForm } from './Forms'
 import { Expenses, ExpenseList, Reports, Summary } from './Overview'
 
@@ -25,7 +25,7 @@ export function App() {
   const [category, setCategory] = useState<Category | ''>('')
   const [month, setMonth] = useState(currentMonth)
   const [version, setVersion] = useState(0)
-  const [result, setResult] = useState<{key:string; statement?: Statement; error?:string}>()
+  const [result, setResult] = useState<{query:string; statement?: Statement | MonthlySummary; error?:string}>()
   const [trash, setTrash] = useState<Expense[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -35,9 +35,11 @@ export function App() {
 
   const org = orgs.find(o=>o.id === selected) ?? orgs[0]
   const path = '/organizations/' + org?.id
-  const query = path + '/expenses?month=' + month
-  const key = query + ':' + version
-  const data = result?.key === key ? result : null
+  const expensesUrl = path + '/expenses?month=' + month
+  const query = page === 'Expenses' ? expensesUrl : path + '/summary?month=' + month
+  // A background refresh should keep the search form mounted, but never show another ledger.
+  const data = result?.query === query ? result : null
+  const summary = data?.statement && 'total' in data.statement ? data.statement : null
 
   function show(value?:Modal) { setError(''); setModal(value) }
   function reload() { setVersion(v=>v+1) }
@@ -78,13 +80,13 @@ export function App() {
   useEffect(()=>{
     if (!session?.signedIn || !org) return
     let active = true
-    api<Statement>(query).then(statement=>{if(active) setResult({key,statement})}).catch(e=>{
+    api<Statement | MonthlySummary>(query).then(statement=>{if(active) setResult({query,statement})}).catch(e=>{
       if (!active) return
       if (e instanceof SignedOut) onExpired()
-      else setResult({key,error:message(e)})
+      else setResult({query,error:message(e)})
     })
     return ()=>{ active=false }
-  },[query,key,session,org])
+  },[query,version,session,org])
   useEffect(()=>{
     if (!notice) return
     const timeout=setTimeout(()=>setNotice(''),2800)
@@ -102,9 +104,16 @@ export function App() {
     } finally { setBusy(false) }
   }
   function go(next:Page, filter:Category|''='') {
+    setError('')
     setCategory(filter)
     setPage(next)
     window.scrollTo({top:0})
+  }
+  function exportMonth() {
+    void run(async()=>{
+      const statement = await api<Statement>(expensesUrl)
+      download(statement.expenses, org.name, month)
+    })
   }
   function switchOrg(id:number) {
     try {localStorage.setItem('cointracker.org',String(id))} catch { /* Storage can be disabled in Safari. */ }
@@ -206,10 +215,10 @@ export function App() {
       {data?.error ? <section className="panel empty"><p role="alert">{data.error}</p>
         <button className="link" onClick={reload}>Try again</button></section> :
         !data?.statement ? <section className="panel empty">Loading expenses…</section> : <>
-          {page!=='Expenses' && <Summary month={month} statement={data.statement} filter={key=>go('Expenses',key)}/>}
-          {page==='Overview' && <ExpenseList rows={data.statement.expenses} open={open} viewAll={()=>go('Expenses')}/>}
+          {summary && <Summary month={month} statement={summary} filter={key=>go('Expenses',key)}/>}
+          {page==='Overview' && summary && <ExpenseList rows={summary.expenses} open={open} viewAll={()=>go('Expenses')}/>}
           {page==='Expenses' && <Expenses key={category} initial={category} rows={data.statement.expenses} open={open}/>}
-          {page==='Reports' && <Reports month={month} org={org.name} rows={data.statement.expenses}/>}
+          {page==='Reports' && summary && <Reports statement={summary} exportMonth={exportMonth} busy={busy} error={modal?'':error}/>}
         </>}
     </main>}
     {dialog}

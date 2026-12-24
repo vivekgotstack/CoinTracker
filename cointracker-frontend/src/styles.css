@@ -87,6 +87,9 @@ nav button[aria-current]:after{position:absolute;content:"";height:3px;inset:aut
 .link{color:var(--blue);font-weight:600;display:inline-flex;align-items:center;gap:7px;font-size:14px}
 .section-title .link{min-height:38px;margin-block:-8px}
 .list,.reports{overflow:hidden}
+.more{width:100%;min-height:54px;border-top:1px solid var(--line)}
+.clear{align-self:flex-start;min-height:36px;margin-block:-10px}
+.export-error{padding:0 18px 16px}
 .row{display:grid;align-items:center;width:100%;grid-template-columns:1.7fr .94fr .96fr .78fr .74fr 18px;text-align:left;gap:18px;padding:0 27px;letter-spacing:0}
 .row>:nth-child(5){text-align:right}
 .columns{min-height:43px;font-size:12.5px;font-weight:550;color:#697690;background:#f8f9fc;border-block:1px solid #e9edf4}

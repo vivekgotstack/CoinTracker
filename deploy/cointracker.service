@@ -1,0 +1,19 @@
+[Unit]
+Description=CoinTracker API
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=cointracker
+StateDirectoryMode=0700
+UMask=0077
+WorkingDirectory=/opt/cointracker
+Environment=COINTRACKER_DATA=/var/lib/cointracker
+ExecStart=/usr/bin/java -Xmx192m -jar /opt/cointracker/cointracker.jar
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

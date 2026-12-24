@@ -21,12 +21,14 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class LedgerTests {
     private static final String PASSWORD = "only-for-integration-tests";
     private static final String ORGS = "/api/organizations";
     private static final String EXPENSES = ORGS + "/1/expenses";
+    private static final String SUMMARY = ORGS + "/1/summary";
     private static final String MONTH = "?month=2025-01";
     private final ObjectMapper mapper = new ObjectMapper();
     private MockMvc mvc;
@@ -64,6 +66,64 @@ class LedgerTests {
         info = request(get("/api/session"), 200);
         assertTrue(info.get("signedIn").asBoolean());
         csrf = info.get("csrf").asString();
+    }
+
+    @Test
+    void healthProbeNeedsNoAuthenticationAndCreatesNoSession(@TempDir Path dir) throws Exception {
+        try (var ctx = start(dir)) {
+            var probe = mvc.perform(get("/api/health"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().doesNotExist("Set-Cookie"))
+                    .andReturn();
+            assertNull(probe.getRequest().getSession(false));
+            assertEquals("{\"status\":\"UP\"}", probe.getResponse().getContentAsString());
+            mvc.perform(get(ORGS)).andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
+    void summaryCountsAllActiveRowsButOnlyReturnsSixExpenses(@TempDir Path dir) throws Exception {
+        try (var ctx = start(dir)) {
+            mvc.perform(get("/api/session")).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
+            mvc.perform(get(SUMMARY + MONTH)).andExpect(status().isUnauthorized());
+            login("summary-owner", true);
+            for (var org : new String[]{"HQ", "Branch"}) {
+                request(post(ORGS).contentType("application/json").content("{\"name\":\"" + org + "\"}"), 200);
+            }
+            request(get(SUMMARY + "?month=2025-13"), 400);
+            var db = ctx.getBean(JdbcClient.class);
+            String insert = """
+                    INSERT INTO expenses(id,org_id,title,paise,category,payment,spent_on,deleted)
+                    VALUES(RANDOM_UUID(),?,'Receipt',?,?,?,?,?)
+                    """;
+            for (int day = 1; day <= 8; day++) {
+                db.sql(insert).params(1, 101L, "Food", "UPI", LocalDate.of(2025, 1, day), false).update();
+            }
+            db.sql(insert).params(1, 299L, "Travel", "Cash", "2025-01-08", false).update();
+            db.sql(insert).params(1, 700L, "Office", "Bank", "2024-12-31", false).update();
+            db.sql(insert).params(1, 999L, "Office", "Bank", "2025-01-31", true).update();
+            db.sql(insert).params(1, 999L, "Office", "Bank", "2025-02-01", false).update();
+            db.sql(insert).params(2, 999L, "Office", "Bank", "2025-01-08", false).update();
+            var summary = request(get(SUMMARY + MONTH), 200);
+            var rows = request(get(EXPENSES + MONTH), 200).get("expenses");
+            assertEquals(9, rows.size());
+            assertEquals(6, summary.get("expenses").size());
+            for (int i = 0; i < 6; i++) assertEquals(rows.get(i), summary.get("expenses").get(i));
+            assertEquals(9, summary.get("count").asInt());
+            assertEquals(1107, summary.get("total").asLong());
+            assertEquals(700, summary.get("previousTotal").asLong());
+            assertEquals(31, summary.get("daily").size());
+            assertEquals(400, summary.get("daily").get(7).asLong());
+            assertEquals(0, summary.get("daily").get(30).asLong());
+            assertEquals(808, summary.get("categories").get("Food").asLong());
+            assertEquals(8, summary.get("payments").get("UPI").get("count").asInt());
+            assertEquals(299, summary.get("payments").get("Cash").get("paise").asLong());
+            var empty = request(get(SUMMARY + "?month=2024-02"), 200);
+            assertEquals(29, empty.get("daily").size());
+            assertEquals(0, empty.get("total").asLong());
+            assertTrue(empty.get("expenses").isEmpty());
+        }
     }
 
     @Test
@@ -114,6 +174,7 @@ class LedgerTests {
 
             login("second", true);
             assertEquals(0, request(get(ORGS), 200).size());
+            request(get(SUMMARY + MONTH), 404);
             request(get(EXPENSES + MONTH), 404);
             request(get(ORGS + "/1/trash"), 404);
             request(put(ORGS + "/1").contentType("application/json").content("{\"name\":\"Wrong\"}"), 404);

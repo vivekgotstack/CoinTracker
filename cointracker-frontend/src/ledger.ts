@@ -24,23 +24,40 @@ export type Expense = {
   revision: number
 }
 export type Statement = { expenses: Expense[]; previousTotal: number }
+export type MonthlySummary = Statement & {
+  count: number
+  total: number
+  daily: number[]
+  categories: Partial<Record<Category, number>>
+  payments: Partial<Record<Payment, { count: number; paise: number }>>
+}
 export type Session = { signedIn: boolean; csrf: string; username: string | null }
 export const categoryList = Object.keys(categories) as Category[]
 export const paymentList = Object.keys(payments) as Payment[]
 export const total = (rows: Expense[]) => rows.reduce((sum, row) => sum + row.paise, 0)
 
-export const today = () => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Kolkata'}).format(new Date())
+const indiaDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Kolkata'})
+export const today = () => indiaDate.format(new Date())
 export const currentMonth = () => today().slice(0, 7)
 export function shift(month: string, offset: number) {
   const date = new Date(month + '-01T12:00:00Z')
   date.setUTCMonth(date.getUTCMonth() + offset)
   return date.toISOString().slice(0, 7)
 }
+const dateFormats = new Map<string, Intl.DateTimeFormat>()
 export function dateText(iso: string, options: Intl.DateTimeFormatOptions) {
-  return new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { ...options, timeZone: 'UTC' })
+  const key = JSON.stringify(options)
+  let formatter = dateFormats.get(key)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' })
+    dateFormats.set(key, formatter)
+  }
+  return formatter.format(new Date(iso + 'T12:00:00Z'))
 }
+const wholeRupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
+const fractionalRupees = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export function money(paise: number) {
-  return '₹' + (paise / 100).toLocaleString('en-IN', {minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2})
+  return '₹' + (paise % 100 ? fractionalRupees : wholeRupees).format(paise / 100)
 }
 export function toPaise(amount: string) {
   if (!/^[0-9]{1,9}([.][0-9]{0,2})?$/.test(amount)) return 0
@@ -48,15 +65,19 @@ export function toPaise(amount: string) {
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
 }
 
-export function download(rows: Expense[], name: string, month: string) {
+export function expenseCsv(rows: Expense[], name: string) {
   const data = [
     ['Date', 'Organization', 'Expense', 'Category', 'Payment', 'Amount (INR)', 'Note'],
     ...rows.map(e => [e.spentOn, name, e.title, e.category, e.payment, (e.paise / 100).toFixed(2), e.note])
   ]
-  const csv = data.map(row => row.map(value => {
+  return data.map(row => row.map(value => {
     const safe = /^\s*[=+@-]/.test(value) ? "'" + value : value
     return '"' + safe.replaceAll('"', '""') + '"'
   }).join(',')).join('\r\n')
+}
+
+export function download(rows: Expense[], name: string, month: string) {
+  const csv = expenseCsv(rows, name)
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob(['\ufeff', csv], {type: 'text/csv;charset=utf-8;'}))
   link.download = name.replace(/[^\p{L}\p{N} -]/gu, '') + '-' + month + '.csv'

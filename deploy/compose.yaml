@@ -1,0 +1,34 @@
+name: cointracker
+services:
+  backend:
+    image: ghcr.io/vivekgotstack/cointracker-backend:${COINTRACKER_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Accept Docker traffic inside the container. Only host Nginx needs access.
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8093"
+      COINTRACKER_DATA: /opt/cointracker/data
+    ports:
+      - "127.0.0.1:8093:8093"
+    volumes:
+      - type: bind
+        source: ./data
+        target: /opt/cointracker/data
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,nosuid,nodev,noexec
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    stop_grace_period: 40s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"

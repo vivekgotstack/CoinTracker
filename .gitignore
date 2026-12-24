@@ -13,3 +13,6 @@ data/
 .DS_Store
 .idea/
 *.local
+.vercel/
+ledger-*.zip
+pending.zip

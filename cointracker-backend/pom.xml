@@ -48,10 +48,6 @@
   </dependencies>
   <build>
     <finalName>cointracker</finalName>
-    <resources>
-      <resource><directory>src/main/resources</directory></resource>
-      <resource><directory>../cointracker-frontend/dist</directory><targetPath>static</targetPath></resource>
-    </resources>
     <plugins>
       <plugin>
         <groupId>org.springframework.boot</groupId>
