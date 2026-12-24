@@ -8,7 +8,12 @@ if (api.protocol !== 'https:' || api.username || api.password || api.pathname !=
 
 export const config = {
   framework: 'vite',
-  rewrites: [{ source: '/api/:path*', destination: api.origin + '/api/:path*' }],
+  rewrites: [
+  {
+    source: '/api/:path*',
+    destination: 'https://cointracker-api.stackorcs.com/api/:path*',
+  },
+],
   headers: [
     {
       source: '/(.*)',
