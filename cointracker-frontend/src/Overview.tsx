@@ -1,20 +1,18 @@
 import { useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, ArrowRight, ChevronRight, Download, ReceiptText, Search } from 'lucide-react'
-import { categories, categoryList, currentMonth, dateText, download, money, payments, paymentList, shift, today, total } from './ledger'
-import type { Category, Expense, Statement } from './ledger'
+import { categories, categoryList, currentMonth, dateText, money, payments, paymentList, shift, today, total } from './ledger'
+import type { Category, Expense, MonthlySummary } from './ledger'
 
 type OverviewProps = {
   month: string
-  statement: Statement
+  statement: MonthlySummary
   filter: (category: Category | '') => void
 }
 
-function Trend({ rows, month }: { rows: Expense[]; month: string }) {
+function Trend({ daily, month }: { daily: number[]; month: string }) {
   const [selected, select] = useState<number>()
-  const days = month === currentMonth() ? Number(today().slice(-2)) :
-    new Date(new Date(shift(month, 1) + '-01T00:00Z').valueOf() - 1).getUTCDate()
-  const values: number[] = Array(days).fill(0)
-  rows.forEach(row => { values[Number(row.spentOn.slice(-2)) - 1] += row.paise })
+  const values = month === currentMonth() ? daily.slice(0, Number(today().slice(-2))) : daily
+  const days = values.length
   const peak = Math.max(1, ...values)
   const points = values.map((amount, i) => [i * 560 / Math.max(1, days - 1), 93 - amount / peak * 75])
   const index = selected == null ? days - 1 : Math.min(days - 1, selected)
@@ -47,10 +45,9 @@ function Trend({ rows, month }: { rows: Expense[]; month: string }) {
 }
 
 export function Summary({ month, statement, filter }: OverviewProps) {
-  const { expenses, previousTotal } = statement
-  const sum = total(expenses)
+  const { count, previousTotal, total: sum } = statement
   const change = previousTotal ? (sum - previousTotal) / previousTotal * 100 : null
-  const parts = categoryList.map(key => ({ key, value: total(expenses.filter(e => e.category === key)) }))
+  const parts = categoryList.map(key => ({ key, value: statement.categories[key] ?? 0 }))
     .filter(p => p.value).sort((a,b) => b.value - a.value)
   const previous = dateText(shift(month, -1) + '-01', {month:'long'})
   return <div className="summary">
@@ -61,9 +58,9 @@ export function Summary({ month, statement, filter }: OverviewProps) {
         {change != null ? <>
           <b className={change <= 0 ? 'down' : ''}>{change <= 0 ? <ArrowDownRight/> : <ArrowUpRight/>}
             {Math.abs(change).toLocaleString('en-IN',{maximumFractionDigits:1})}%</b> vs {previous}
-        </> : <span>{expenses.length ? 'Daily spending' : 'No expenses this month'}</span>}
+        </> : <span>{count ? 'Daily spending' : 'No expenses this month'}</span>}
       </div>
-      <Trend month={month} rows={expenses}/>
+      <Trend month={month} daily={statement.daily}/>
     </section>
     <section className="panel breakdown">
       <h2>Spending by category</h2>
@@ -80,7 +77,7 @@ export function Summary({ month, statement, filter }: OverviewProps) {
                 strokeDasharray={(size - gap) + ' 100'} strokeDashoffset={-offset - gap / 2}/>
             })}
           </svg>
-          <div><strong>{expenses.length}</strong>{expenses.length === 1 ? 'Expense' : 'Expenses'}</div>
+          <div><strong>{count}</strong>{count === 1 ? 'Expense' : 'Expenses'}</div>
         </div>
         <div className="legend">
           {parts.map(({key, value}) => <button key={key} onClick={() => filter(key)} title={'View ' + key + ' expenses'}>
@@ -93,9 +90,12 @@ export function Summary({ month, statement, filter }: OverviewProps) {
   </div>
 }
 
+const pageSize = 50
+
 export function ExpenseList({ rows, open, viewAll }: {
   rows: Expense[]; open: (row: Expense) => void; viewAll?: () => void
 }) {
+  const [limit, setLimit] = useState(pageSize)
   return <section className="panel list">
     <div className="section-title">
       <h2>{viewAll ? 'Recent expenses' : rows.length + (rows.length === 1 ? ' expense' : ' expenses')}</h2>
@@ -105,7 +105,7 @@ export function ExpenseList({ rows, open, viewAll }: {
     {!rows.length ? <div className="empty"><ReceiptText size={32}/><h3>{viewAll ? 'No expenses yet' : 'No matching expenses'}</h3>
       <span>{viewAll ? 'Use Add expense to record your first payment.' : 'Try another month or clear your filters.'}</span></div> : <>
       <div className="row columns"><span>Expense</span><span>Category</span><span>Date</span><span>Payment</span><span>Amount</span></div>
-      {(viewAll ? rows.slice(0, 6) : rows).map(row => {
+      {rows.slice(0, limit).map(row => {
         const Icon = categories[row.category].icon
         const Payment = payments[row.payment]
         const date = dateText(row.spentOn, { day:'numeric',month:'short',year:'numeric' })
@@ -118,6 +118,9 @@ export function ExpenseList({ rows, open, viewAll }: {
           <b>{money(row.paise)}</b><ChevronRight size={17}/>
         </button>
       })}
+      {rows.length > limit && <button className="link more" onClick={()=>setLimit(limit + pageSize)}>
+        Show {Math.min(rows.length - limit, pageSize)} more ({limit} of {rows.length})
+      </button>}
     </>}
   </section>
 }
@@ -126,8 +129,9 @@ export function Expenses({ rows, initial, open }: { rows: Expense[]; initial: Ca
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string>(initial)
   const [payment, setPayment] = useState('')
+  const search = query.trim().toLowerCase()
   const filtered = rows.filter(e => (!category || e.category === category) && (!payment || e.payment === payment)
-    && [e.note, e.title, e.category, e.payment, String(e.paise / 100)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    && (!search || [e.note, e.title, e.category, e.payment, String(e.paise / 100)].join(' ').toLowerCase().includes(search)))
   return <>
     <div className="filters">
       <label className="search"><Search size={19}/><input type="search" aria-label="Search expenses" placeholder="Search expenses"
@@ -139,21 +143,27 @@ export function Expenses({ rows, initial, open }: { rows: Expense[]; initial: Ca
         <option value="">All payments</option>{paymentList.map(key=><option key={key}>{key}</option>)}
       </select>
     </div>
-    <ExpenseList rows={filtered} open={open}/>
+    {(query || category || payment) && <button className="link clear" onClick={()=>{
+      setQuery(''); setCategory(''); setPayment('')
+    }}>Clear filters</button>}
+    <ExpenseList key={JSON.stringify([search, category, payment])} rows={filtered} open={open}/>
   </>
 }
 
-export function Reports({ org, month, rows }: { org:string; month:string; rows:Expense[] }) {
+export function Reports({ statement, exportMonth, busy, error }: {
+  statement: MonthlySummary; exportMonth: () => void; busy: boolean; error: string
+}) {
   return <section className="panel reports">
     <div className="section-title"><h2>Payment methods</h2>
-      <button className="link" disabled={!rows.length} onClick={()=>download(rows,org,month)}><Download size={17}/>Export CSV</button>
+      <button className="link" disabled={!statement.count || busy} onClick={exportMonth}><Download size={17}/>{busy ? 'Please wait…' : 'Export CSV'}</button>
     </div>
+    {error && <p className="export-error" role="alert">{error}</p>}
     {paymentList.map(name=>{
       const Icon = payments[name]
-      const items = rows.filter(e=>e.payment===name)
+      const { count, paise } = statement.payments[name] ?? { count: 0, paise: 0 }
       return <div key={name} className="report-line"><Icon size={20}/><strong>{name}</strong>
-        <span>{items.length} {items.length === 1 ? 'expense' : 'expenses'}</span><b>{money(total(items))}</b></div>
+        <span>{count} {count === 1 ? 'expense' : 'expenses'}</span><b>{money(paise)}</b></div>
     })}
-    <div className="report-line"><strong>Monthly total</strong><b>{money(total(rows))}</b></div>
+    <div className="report-line"><strong>Monthly total</strong><b>{money(statement.total)}</b></div>
   </section>
 }

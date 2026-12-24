@@ -27,9 +27,7 @@ class SecurityConfig {
     @Bean
     SecurityFilterChain security(HttpSecurity http) throws Exception {
         return http.authorizeHttpRequests(rules -> rules
-                    .requestMatchers("/api/session", "/api/login", "/api/register", "/", "/index.html", "/assets/**",
-                            "/manifest.webmanifest", "/wallet.svg", "/sw.js", "/offline.html", "/offline.css",
-                            "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/error").permitAll()
+                    .requestMatchers("/api/session", "/api/login", "/api/register", "/error").permitAll()
                     .anyRequest().authenticated())
                 .requestCache(cache -> cache.disable())
                 .headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives(

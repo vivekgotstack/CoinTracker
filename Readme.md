@@ -1,87 +1,101 @@
 # CoinTracker
 
-Record INR expenses separately for each organization. Anyone can register with a username and password. Each account has its own organizations. Keep your password in a password manager. There is no email reset service.
+Track INR expenses separately for each organization. Registration is open. Each account owns its own organizations. Save your password in a password manager because there is no email reset service.
 
-## Use it on iPhone
+React runs on Vercel. The browser uses relative `/api` URLs. Vercel forwards those requests over HTTPS to Nginx on the VPS. Spring Boot listens on `127.0.0.1:8093` and stores the ledger in an embedded H2 file. Run one instance. No database service, Node runtime or Docker installation is required on the VPS.
 
-Open the HTTPS link in Safari. Tap Share, then **Add to Home Screen**. Turn on **Open as Web App** if shown and tap **Add**. Launch CoinTracker from its icon, create an account and enter the first organization name.
+## First deployment
 
-Tap **Add expense**, enter the amount and save. The date defaults to today in India for the current month. For a past month it defaults to the last day of that month. Use the organization name at the top to switch or create another organization. Tap an expense to edit it. Restore mistakes in **Settings → Deleted expenses**. **Reports → Export CSV** downloads the selected month.
+### 1. Build and copy from Windows
 
-Saving and loading require a connection. The app only confirms a save after the server responds. Retrying the same open form reuses its expense ID. If you closed the form during a connection failure, check the list before entering it again.
+The example API hostname is `cointracker-api.stackorcs.com`. Point the `cointracker-api` A record at the VPS public IPv4 address. If using another hostname, change `server_name` in `deploy/cointracker.nginx` and use the same name for Certbot and Vercel.
 
-## Run the built JAR locally
+From the repository root with JDK 21+ and your SSH alias configured, run
 
-Requires Java 21 or later. From the repository root in PowerShell run
+```powershell
+.\build.ps1 -BackendOnly
+scp .\cointracker-backend\target\cointracker.jar .\deploy\cointracker.service .\deploy\cointracker.nginx contabo:~/
+ssh contabo
+```
+
+### 2. Start the API on Ubuntu
+
+Check `java -version`. If needed, install Java 21 with `sudo apt update && sudo apt install openjdk-21-jre-headless`. The following assumes host Nginx, Certbot with its Nginx plugin, and an available port 8093.
+
+```bash
+sudo install -d -m 0755 /opt/cointracker
+sudo install -m 0644 ~/cointracker.jar /opt/cointracker/cointracker.jar
+sudo install -m 0644 ~/cointracker.service /etc/systemd/system/cointracker.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now cointracker
+curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://127.0.0.1:8093/api/session
+```
+
+Expect JSON with `signedIn` set to false and a CSRF token. If startup fails, run `sudo journalctl -u cointracker -n 50 --no-pager`. systemd creates the private data directory automatically. Keep port 8093 on loopback.
+
+### 3. Enable HTTPS once DNS resolves
+
+```bash
+sudo install -m 0644 ~/cointracker.nginx /etc/nginx/sites-available/cointracker
+sudo ln -s /etc/nginx/sites-available/cointracker /etc/nginx/sites-enabled/cointracker
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx --redirect -d cointracker-api.stackorcs.com
+curl -fsS https://cointracker-api.stackorcs.com/api/session
+```
+
+Use `/api/session` for the check. The API hostname deliberately returns 404 at `/`. The login limiter sees the connecting proxy IP, so users behind a shared proxy may share the same limit.
+
+### 4. Connect Vercel
+
+Push the project changes, then import the repo with **Root Directory** set to `cointracker-frontend`, **Framework** set to Vite, **Node.js** set to 24 and **Output Directory** set to `dist`. Set one environment variable for the deployment and redeploy after changes.
+
+```text
+COINTRACKER_API_ORIGIN=https://cointracker-api.stackorcs.com
+```
+
+Enter only the HTTPS origin, without `/api`. The rewrite in `vercel.ts` keeps the session cookie on the frontend hostname. No client API key or CORS allowlist is needed. For previews use a separate test origin to avoid writing to the live ledger.
+
+On the Vercel URL, check `/api/session`, then open `/`, register, create an organization and add an expense. Reload to check the session and saved total. Sign out and back in to verify the ledger. Use the same frontend address on iPhone.
+
+## Updating later
+
+For a frontend change, deploy through Vercel. For a backend change, keep a recent backup and copy only the new JAR.
+
+```powershell
+.\build.ps1 -BackendOnly
+scp .\cointracker-backend\target\cointracker.jar contabo:~/cointracker.jar
+ssh contabo
+```
+
+```bash
+sudo install -m 0644 ~/cointracker.jar /opt/cointracker/cointracker.jar.new &&
+sudo mv /opt/cointracker/cointracker.jar.new /opt/cointracker/cointracker.jar &&
+sudo systemctl restart cointracker
+curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://127.0.0.1:8093/api/session
+```
+
+Leave the Nginx file modified by Certbot and the data folder in place. Sign in again after a restart. To move to a new VPS, restore the data first and either repoint DNS or update the Vercel origin and redeploy.
+
+## Data and recovery
+
+The service sets `COINTRACKER_DATA=/var/lib/cointracker`. H2 stores `ledger.mv.db` there with synchronous writes. Flyway applies migrations on startup. Amounts are integer paise. The app takes a consistent ZIP backup one minute after startup and hourly thereafter. It retains seven daily files in `backups/`. Keep protected copies of completed `ledger-YYYY-MM-DD.zip` files off the VPS. A local backup shares the disk with the live database.
+
+For recovery, stop CoinTracker, preserve the existing data, extract a trusted backup into a fresh private directory and check that it contains `ledger.mv.db`. Restore the file with the service's read/write permissions before restarting. Verify the organization totals. Never overwrite a running database.
+
+## Local development
+
+Run `.\build.ps1` to install and check the frontend, build `dist`, run the Spring integration tests and package the backend separately. Start the API from the repository root in one PowerShell window.
 
 ```powershell
 java -jar .\cointracker-backend\target\cointracker.jar --server.servlet.session.cookie.secure=false
 ```
 
-Open [localhost:8093](http://localhost:8093). The cookie flag is for local HTTP only. Keep the same working directory or set `COINTRACKER_DATA` to a fixed absolute directory before starting Java. A fresh folder starts an empty ledger.
+In a second window run `cd cointracker-frontend` and `npm run dev`. Open the Vite URL. The local proxy targets port 8093. The cookie override is for local HTTP only. Local data defaults to `./data` relative to the Java working directory.
 
-## Build from source
+## On iPhone
 
-Use JDK 21+, Node.js 24 and npm. The PowerShell build installs the frontend dependencies, checks the UI code, builds the static files, runs the Spring integration tests and packages them together. It uses installed Maven or the bundled wrapper.
+Open the frontend HTTPS link in Safari. Tap Share, then **Add to Home Screen**. Turn on **Open as Web App** if shown and tap **Add**.
 
-```powershell
-.\build.ps1
-```
+Tap **Add expense**, enter the amount and save. Dates default to today in India or the last day of a selected past month. Switch organizations using the name at the top. Tap a row to edit it. Restore deleted entries from **Settings → Deleted expenses**. **Reports → Export CSV** downloads the entire month.
 
-Only deploy `cointracker-backend/target/cointracker.jar`. Node, Maven, a database server and the source tree are unnecessary on the VPS.
-
-## VPS
-
-Use a dedicated hostname, a Java 21 runtime and one application instance. Keep the JAR in `/opt/cointracker` and the database outside that directory. A systemd unit such as `/etc/systemd/system/cointracker.service` can manage the data folder.
-
-```ini
-[Unit]
-Description=CoinTracker
-After=network.target
-
-[Service]
-DynamicUser=yes
-StateDirectory=cointracker
-StateDirectoryMode=0700
-UMask=0077
-WorkingDirectory=/opt/cointracker
-Environment=COINTRACKER_DATA=/var/lib/cointracker
-ExecStart=/usr/bin/java -Xmx192m -jar /opt/cointracker/cointracker.jar
-Restart=on-failure
-RestartSec=5
-NoNewPrivileges=yes
-PrivateTmp=yes
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now cointracker`. Use a separate Nginx site and issue HTTPS with Certbot. Replace the example hostname with your DNS name. Only share the HTTPS address. Leave secure cookies enabled.
-
-```nginx
-server {
-    listen 80;
-    server_name expenses.example.com;
-    client_max_body_size 32k;
-    location / {
-        proxy_pass http://127.0.0.1:8093;
-        proxy_set_header Host $host;
-        proxy_set_header Forwarded "";
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host $host;
-        proxy_set_header X-Forwarded-Port $server_port;
-        proxy_set_header X-Forwarded-Prefix "";
-    }
-}
-```
-
-After enabling that site run `sudo nginx -t && sudo systemctl reload nginx`, then `sudo certbot --nginx -d expenses.example.com`. Registration is open to anyone who can reach that hostname. Sign in again after any restart.
-
-## Data and recovery
-
-H2 persists to `ledger.mv.db` with synchronous writes. Flyway applies schema migrations at startup. Amounts are integer paise. The application takes a consistent ZIP backup one minute after startup and hourly thereafter, retaining the last seven daily files in `backups/`. Schedule protected copies of completed ZIPs off the VPS. Local backups share the disk with the live database.
-
-To restore, stop CoinTracker, preserve the current data directory, and extract a trusted backup into a fresh directory. Check that it contains `ledger.mv.db`. Point `COINTRACKER_DATA` to the restored directory with the service's private read/write permissions, restart and verify totals. Avoid extracting over a live database. Always take a backup before upgrading.
-
-The integration test covers signup, authentication, organization ownership, duplicate saves, edit conflicts, monthly totals, delete and restore, database reopening, ZIP recovery and retention.
+Loading and saving require a connection. Retrying the same open form reuses its expense ID. If you closed the form after a network failure, check the list before entering it again.
