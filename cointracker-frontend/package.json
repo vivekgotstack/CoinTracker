@@ -1,7 +1,7 @@
 {
   "name": "cointracker-frontend",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,23 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@hookform/resolvers": "^5.4.0",
-    "@tailwindcss/vite": "^4.3.0",
-    "@tanstack/react-query": "^5.100.14",
-    "antd": "^6.4.3",
-    "axios": "^1.16.1",
-    "clsx": "^2.1.1",
-    "date-fns": "^4.3.0",
-    "emoji-picker-react": "^4.19.1",
     "lucide-react": "^1.16.0",
     "react": "^19.2.6",
-    "react-dom": "^19.2.6",
-    "react-hook-form": "^7.76.1",
-    "react-router": "^7.15.1",
-    "recharts": "^3.8.1",
-    "tailwind-merge": "^3.6.0",
-    "tailwindcss": "^4.3.0",
-    "zod": "^4.4.3"
+    "react-dom": "^19.2.6"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

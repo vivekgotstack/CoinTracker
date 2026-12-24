@@ -1,0 +1,147 @@
+package com.vivek.cointracker;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.UUID;
+import java.util.zip.ZipFile;
+
+import jakarta.servlet.Filter;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.SpringApplication;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.ConfigurableWebApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class LedgerTests {
+    private static final String PASSWORD = "only-for-integration-tests";
+    private static final String ORGS = "/api/organizations";
+    private static final String EXPENSES = ORGS + "/1/expenses";
+    private static final String MONTH = "?month=2025-01";
+    private final ObjectMapper mapper = new ObjectMapper();
+    private MockMvc mvc;
+    private MockHttpSession session;
+    private String csrf;
+
+    private ConfigurableWebApplicationContext start(Path dir) {
+        var ctx = (ConfigurableWebApplicationContext) SpringApplication.run(CointrackerApplication.class,
+                "--server.port=0", "--cointracker.data=" + dir.toAbsolutePath(),
+                "--logging.level.root=WARN");
+        mvc = MockMvcBuilders.webAppContextSetup(ctx)
+                .addFilter(ctx.getBean("springSecurityFilterChain", Filter.class), "/*").build();
+        return ctx;
+    }
+
+    private JsonNode request(MockHttpServletRequestBuilder request, int code) throws Exception {
+        var result = mvc.perform(request.session(session).header("X-CSRF-TOKEN", csrf))
+                .andExpect(status().is(code)).andReturn();
+        byte[] bytes = result.getResponse().getContentAsByteArray();
+        return bytes.length > 0 ? mapper.readTree(bytes) : null;
+    }
+
+    private void login(String username, boolean register) throws Exception {
+        session = new MockHttpSession();
+        csrf = "";
+        var info = request(get("/api/session"), 200);
+        assertFalse(info.get("signedIn").asBoolean());
+        csrf = info.get("csrf").asString();
+        if (register) {
+            request(post("/api/register").param("username", username).param("password", PASSWORD), 204);
+            request(post("/api/register").param("username", username).param("password", PASSWORD), 409);
+            request(post("/api/login").param("username", username).param("password", "wrong"), 401);
+        }
+        request(post("/api/login").param("username", username).param("password", PASSWORD), 204);
+        info = request(get("/api/session"), 200);
+        assertTrue(info.get("signedIn").asBoolean());
+        csrf = info.get("csrf").asString();
+    }
+
+    @Test
+    void accountWorkflowAndRecovery(@TempDir Path dir) throws Exception {
+        var id = UUID.randomUUID();
+        String expense = """
+                {"id":"%s","title":"Petrol","paise":150025,"category":"Travel",
+                 "spentOn":"2025-01-16","payment":"UPI","note":"Trip","revision":0}
+                """.formatted(id);
+        String item = EXPENSES + "/" + id;
+        LocalDate today = LocalDate.now(LedgerController.INDIA);
+        try (var ctx = start(dir)) {
+            mvc.perform(get(ORGS)).andExpect(status().isUnauthorized());
+            login("owner", true);
+            mvc.perform(post(ORGS).session(session)).andExpect(status().isForbidden());
+            assertEquals(0, request(get(ORGS), 200).size());
+            request(post(ORGS).contentType("application/json").content("{\"name\":\"  \"}"), 400);
+            for (String name : new String[]{"Office","Studio","office"}) {
+                request(post(ORGS).contentType("application/json").content("{\"name\":\"" + name + "\"}"),
+                        name.equals("office") ? 409 : 200);
+            }
+            request(put(ORGS + "/2").contentType("application/json").content("{\"name\":\"Branch\"}"), 200);
+            assertEquals("Branch", request(get(ORGS), 200).get(1).get("name").asString());
+            for (String invalid : new String[]{expense.replace("150025", "0"), expense.replace("150025", "10.1"), expense.replace("UPI", "invalid"),
+                    expense.replace("2025-01-16", "2999-01-16")}) {
+                request(post(EXPENSES).contentType("application/json").content(invalid), 400);
+            }
+            request(post(EXPENSES).contentType("application/json").content(expense), 200);
+            request(post(EXPENSES).contentType("application/json").content(expense), 200);
+            var rows = request(get(EXPENSES + MONTH), 200).get("expenses");
+            assertEquals(1, rows.size());
+            assertEquals("2025-01-16", rows.get(0).get("spentOn").asString());
+            assertEquals(150025, rows.get(0).get("paise").asLong());
+            assertEquals(0, request(get(ORGS + "/2/expenses" + MONTH), 200).get("expenses").size());
+            request(delete(ORGS + "/2/expenses/" + id + "?revision=0"), 409);
+            request(put(item).contentType("application/json").content(expense.replace("150025","340011")), 200);
+            request(put(item).contentType("application/json").content(expense), 409);
+            var feb = request(get(EXPENSES + "?month=2025-02"), 200);
+            assertEquals(340011, feb.get("previousTotal").asLong());
+            assertEquals(0, feb.get("expenses").size());
+            request(delete(item + "?revision=1"), 200);
+            assertEquals(0, request(get(EXPENSES + MONTH), 200).get("expenses").size());
+            assertEquals(1, request(get(ORGS + "/1/trash"), 200).size());
+            request(post(item + "/restore?revision=2"), 200);
+            assertEquals(0, request(get(ORGS + "/1/trash"), 200).size());
+            request(post("/api/logout"), 204);
+            mvc.perform(get(ORGS)).andExpect(status().isUnauthorized());
+
+            login("second", true);
+            assertEquals(0, request(get(ORGS), 200).size());
+            request(get(EXPENSES + MONTH), 404);
+            request(get(ORGS + "/1/trash"), 404);
+            request(put(ORGS + "/1").contentType("application/json").content("{\"name\":\"Wrong\"}"), 404);
+            request(post(EXPENSES).contentType("application/json").content(expense), 404);
+            request(put(item).contentType("application/json").content(expense), 404);
+            request(delete(item + "?revision=3"), 404);
+            request(post(item + "/restore?revision=3"), 404);
+            request(post(ORGS).contentType("application/json").content("{\"name\":\"Office\"}"), 200);
+            assertEquals(1, request(get(ORGS), 200).size());
+            var backups = ctx.getBean(Backups.class);
+            for (int i = 7; i >= 0; i--) backups.save(today.minusDays(i));
+            backups.save(today);
+            try (var files = Files.list(dir.resolve("backups"))) { assertEquals(7, files.count()); }
+        }
+        assertTrue(Files.size(dir.resolve("ledger.mv.db")) > 0);
+        Path restored = Files.createDirectory(dir.resolve("restored"));
+        try (var zip = new ZipFile(dir.resolve("backups/ledger-" + today + ".zip").toFile());
+             var in = zip.getInputStream(zip.getEntry("ledger.mv.db"))) {
+            Files.copy(in, restored.resolve("ledger.mv.db"));
+        }
+        for (var database : new Path[]{dir, restored}) {
+            try (var ctx = start(database)) {
+                assertEquals(3, ctx.getBean(JdbcClient.class).sql("select count(*) from organizations").query(Integer.class).single());
+                login("owner", false);
+                var saved = request(get(EXPENSES + MONTH), 200).get("expenses").get(0);
+                assertEquals(id.toString(), saved.get("id").asString());
+                assertEquals(340011, saved.get("paise").asLong());
+            }
+        }
+    }
+}

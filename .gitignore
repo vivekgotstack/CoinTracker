@@ -1,0 +1,15 @@
+node_modules/
+dist/
+target/
+.vscode/
+HELP.md
+.env
+.env.*
+*.log
+*.db
+data/
+*.tsbuildinfo
+*.tar.gz
+.DS_Store
+.idea/
+*.local

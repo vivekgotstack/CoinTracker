@@ -1,0 +1,218 @@
+import { useEffect, useEffectEvent, useState } from 'react'
+import { Building2, CalendarDays, ChartPie, Check, ChevronDown, ChevronRight, CloudOff,
+  LayoutDashboard, LogOut, PencilLine, Plus, ReceiptText, RotateCcw, Settings, Smartphone, Trash2 } from 'lucide-react'
+import { api, currentMonth, dateText, message, money, SignedOut } from './ledger'
+import type { Category, Expense, Org, Session, Statement } from './ledger'
+import { Brand, Dialog, EntryForm, Install, Login, MonthPicker, OrgForm } from './Forms'
+import { Expenses, ExpenseList, Reports, Summary } from './Overview'
+
+const pages = {Overview:LayoutDashboard, Expenses:ReceiptText, Reports:ChartPie}
+type Page = keyof typeof pages
+type Modal = 'Organizations'|'New organization'|'Rename organization'|'Choose month'|'Add expense'|
+  'Edit expense'|'Settings'|'Deleted expenses'|'Add to Home Screen'
+
+function storedOrg() {
+  try { return Number(localStorage.getItem('cointracker.org')) } catch { return 0 }
+}
+
+export function App() {
+  const [session, setSession] = useState<Session>()
+  const [orgs, setOrgs] = useState<Org[]>([])
+  const [selected, setSelected] = useState(storedOrg)
+  const [page, setPage] = useState<Page>('Overview')
+  const [modal, setModal] = useState<Modal>()
+  const [editing, setEditing] = useState<Expense>()
+  const [category, setCategory] = useState<Category | ''>('')
+  const [month, setMonth] = useState(currentMonth)
+  const [version, setVersion] = useState(0)
+  const [result, setResult] = useState<{key:string; statement?: Statement; error?:string}>()
+  const [trash, setTrash] = useState<Expense[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [startupError,setStartupError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [online, setOnline] = useState(navigator.onLine)
+
+  const org = orgs.find(o=>o.id === selected) ?? orgs[0]
+  const path = '/organizations/' + org?.id
+  const query = path + '/expenses?month=' + month
+  const key = query + ':' + version
+  const data = result?.key === key ? result : null
+
+  function show(value?:Modal) { setError(''); setModal(value) }
+  function reload() { setVersion(v=>v+1) }
+  const onExpired = useEffectEvent(() => expired())
+  function expired() {
+    setSession(undefined)
+    setResult(undefined)
+    setOrgs([])
+    setTrash([])
+    setEditing(undefined)
+    show()
+    setPage('Overview')
+    setMonth(currentMonth())
+    void refresh()
+  }
+  async function refresh() {
+    try {
+      const next = await api<Session>('/session')
+      if (next.signedIn) setOrgs(await api<Org[]>('/organizations'))
+      setSession(next)
+      setStartupError('')
+    } catch (e) { setStartupError(message(e)) }
+  }
+  useEffect(()=>{
+    void refresh()
+    function reconnect() {setOnline(true); reload()}
+    function resume() { if (document.visibilityState === 'visible') reload() }
+    function offline() { setOnline(false) }
+    window.addEventListener('online', reconnect)
+    window.addEventListener('offline', offline)
+    document.addEventListener('visibilitychange', resume)
+    return ()=>{
+      window.removeEventListener('online', reconnect)
+      window.removeEventListener('offline', offline)
+      document.removeEventListener('visibilitychange', resume)
+    }
+  }, [])
+  useEffect(()=>{
+    if (!session?.signedIn || !org) return
+    let active = true
+    api<Statement>(query).then(statement=>{if(active) setResult({key,statement})}).catch(e=>{
+      if (!active) return
+      if (e instanceof SignedOut) onExpired()
+      else setResult({key,error:message(e)})
+    })
+    return ()=>{ active=false }
+  },[query,key,session,org])
+  useEffect(()=>{
+    if (!notice) return
+    const timeout=setTimeout(()=>setNotice(''),2800)
+    return ()=>clearTimeout(timeout)
+  },[notice])
+
+  async function run(task:()=>Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try { await task() }
+    catch (e) {
+      if (e instanceof SignedOut) expired()
+      else setError(message(e))
+    } finally { setBusy(false) }
+  }
+  function go(next:Page, filter:Category|''='') {
+    setCategory(filter)
+    setPage(next)
+    window.scrollTo({top:0})
+  }
+  function switchOrg(id:number) {
+    try {localStorage.setItem('cointracker.org',String(id))} catch { /* Storage can be disabled in Safari. */ }
+    setSelected(id)
+    setMonth(currentMonth())
+    go('Overview')
+    show()
+  }
+  function saveOrg(name:string) {
+    const rename = modal === 'Rename organization'
+    void run(async()=>{
+      const saved = await api<Org>(rename ? path : '/organizations', session?.csrf, rename ? 'PUT':'POST', {name})
+      setOrgs(prev=>rename ? prev.map(o=>o.id===saved.id ? saved : o) : [...prev,saved])
+      switchOrg(saved.id)
+      setNotice(rename ? 'Organization renamed' : 'Organization created')
+    })
+  }
+  function open(item?:Expense) {
+    setEditing(item)
+    show(item ? 'Edit expense' : 'Add expense')
+  }
+  function mutate(item:Expense, action:'add'|'edit'|'delete'|'restore') {
+    const url = path + '/expenses' + (action==='add'?'':'/'+item.id)
+    const rev = '?revision=' + item.revision
+    void run(async()=>{
+      if (action==='delete') await api(url+rev,session?.csrf,'DELETE')
+      else if(action==='restore') await api(url+'/restore'+rev,session?.csrf,'POST')
+      else await api(url,session?.csrf,action==='edit'?'PUT':'POST',item)
+      show()
+      setEditing(undefined)
+      if (action!=='delete') setMonth(item.spentOn.slice(0,7))
+      setNotice({add:'Expense saved',edit:'Changes saved',delete:'Moved to deleted expenses',restore:'Expense restored'}[action])
+      reload()
+    })
+  }
+  function chooseMonth(value:string) {setMonth(value);show()}
+  const install = ()=>show('Add to Home Screen')
+  const dialog = modal && <Dialog title={modal} close={()=>show()} busy={busy}>
+    {modal==='Add to Home Screen' && <Install/>}
+    {modal==='Choose month' && <MonthPicker month={month} choose={chooseMonth}/>}
+    {(modal==='New organization' || modal==='Rename organization') && <OrgForm
+      name={modal==='Rename organization'?org.name:undefined} save={saveOrg} error={error} busy={busy}/>}
+    {(modal==='Edit expense' || modal==='Add expense') && <EntryForm org={org.name} month={month} entry={editing}
+      busy={busy} error={error} save={item=>mutate(item,editing?'edit':'add')} remove={item=>mutate(item,'delete')}/>}
+    {modal==='Organizations' && <div className="menu">
+      {orgs.map(o=><button key={o.id} onClick={()=>switchOrg(o.id)}><Building2/>{o.name}{o.id===org.id && <Check/>}</button>)}
+      <button className="link" onClick={()=>show('New organization')}><Plus/>New organization</button>
+    </div>}
+    {modal==='Settings' && <div className="menu">
+      {org && <>
+        <button onClick={()=>show('Rename organization')}><PencilLine/>Rename organization<ChevronRight/></button>
+        <button disabled={busy} onClick={()=>run(async()=>{
+          setTrash(await api<Expense[]>(path+'/trash')); show('Deleted expenses')
+        })}><Trash2/>Deleted expenses<ChevronRight/></button>
+      </>}
+      <button onClick={install}><Smartphone/>Add to Home Screen<ChevronRight/></button>
+      <button disabled={busy} onClick={()=>run(async()=>{await api('/logout',session?.csrf,'POST');expired()})}><LogOut/>Sign out ({session?.username})</button>
+      {error && <p role="alert">{error}</p>}
+    </div>}
+    {modal==='Deleted expenses' && <div className="menu">
+      {!trash.length && <p className="muted">No deleted expenses for {org.name}.</p>}
+      {trash.map(item=><button key={item.id} disabled={busy} onClick={()=>mutate(item,'restore')}>
+        <span>{item.title} · {money(item.paise)}<small>{item.spentOn}</small></span>
+        <span className="link"><RotateCcw size={16}/> Restore</span>
+      </button>)}
+      {error && <p role="alert">{error}</p>}
+    </div>}
+  </Dialog>
+
+  if (startupError) return <main className="welcome"><div className="panel welcome-box">
+    <Brand/><p role="alert">{startupError}</p><button className="primary wide" onClick={refresh}>Try again</button>
+  </div></main>
+  if (!session) return <main className="welcome"><Brand/></main>
+  if (!session.signedIn) return <><Login refresh={refresh} install={install}/>{dialog}</>
+  const nav = <nav aria-label="Main">{(Object.keys(pages) as Page[]).map(name=>{
+    const Icon=pages[name]
+    return <button key={name} aria-current={page===name?'page':undefined} onClick={()=>go(name)}><Icon size={18}/>{name}</button>
+  })}</nav>
+  return <>
+    <header><div className="wrap top">
+      <button className="logo" onClick={()=>go('Overview')} aria-label="CoinTracker home"><Brand/></button>
+      {org && nav}
+      <div className="account">
+        {org && <button className="org" onClick={()=>show('Organizations')}><Building2 size={18}/><span>{org.name}</span><ChevronDown size={16}/></button>}
+        <button className="icon settings" aria-label="Settings" onClick={()=>show('Settings')}><Settings size={21}/></button>
+      </div>
+    </div></header>
+    {!online && <div className="offline"><CloudOff size={17}/>Offline. Reconnect before saving.</div>}
+    {!org ? <main className="welcome setup"><div className="panel welcome-box">
+      <span className="tile Office"><Building2/></span><h1>Create an organization</h1>
+      <p>Each organization has its own expense history. Start with a name.</p>
+      <OrgForm save={saveOrg} busy={busy} error={error}/>
+    </div></main> :
+    <main className="wrap dashboard">
+      <div className="page-title"><h1>{page}</h1>
+        <button className="month" onClick={()=>show('Choose month')}><CalendarDays size={18}/>{dateText(month+'-01',{month:'long',year:'numeric'})}<ChevronDown size={16}/></button>
+        <button className="primary add" onClick={()=>open()}><Plus size={20}/>Add expense</button>
+      </div>
+      {data?.error ? <section className="panel empty"><p role="alert">{data.error}</p>
+        <button className="link" onClick={reload}>Try again</button></section> :
+        !data?.statement ? <section className="panel empty">Loading expenses…</section> : <>
+          {page!=='Expenses' && <Summary month={month} statement={data.statement} filter={key=>go('Expenses',key)}/>}
+          {page==='Overview' && <ExpenseList rows={data.statement.expenses} open={open} viewAll={()=>go('Expenses')}/>}
+          {page==='Expenses' && <Expenses key={category} initial={category} rows={data.statement.expenses} open={open}/>}
+          {page==='Reports' && <Reports month={month} org={org.name} rows={data.statement.expenses}/>}
+        </>}
+    </main>}
+    {dialog}
+    {notice && <div className="toast" role="status"><Check size={19}/>{notice}</div>}
+  </>
+}

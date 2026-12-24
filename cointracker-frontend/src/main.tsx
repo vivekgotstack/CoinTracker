@@ -1,23 +1,8 @@
-import ReactDOM from 'react-dom/client'
-import { RouterProvider } from 'react-router'
+import { createRoot } from 'react-dom/client'
+import { App } from './App'
+import './styles.css'
 
-import 'antd/dist/reset.css'
-import './index.css'
-
-import { router } from './app/router'
-import AppProviders from './app/AppProviders'
-import { registerChunkRecovery } from './lib/chunk-recovery'
-
-registerChunkRecovery()
-
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <AppProviders>
-    <RouterProvider router={router} />
-  </AppProviders>
-)
-
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js')
-  })
+createRoot(document.getElementById('root')!).render(<App />)
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {})
 }
