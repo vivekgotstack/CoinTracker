@@ -69,6 +69,19 @@ class LedgerTests {
     }
 
     @Test
+    void healthProbeNeedsNoAuthenticationAndCreatesNoSession(@TempDir Path dir) throws Exception {
+        try (var ctx = start(dir)) {
+            var probe = mvc.perform(get("/api/health"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().doesNotExist("Set-Cookie"))
+                    .andReturn();
+            assertNull(probe.getRequest().getSession(false));
+            assertEquals("{\"status\":\"UP\"}", probe.getResponse().getContentAsString());
+            mvc.perform(get(ORGS)).andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
     void summaryCountsAllActiveRowsButOnlyReturnsSixExpenses(@TempDir Path dir) throws Exception {
         try (var ctx = start(dir)) {
             mvc.perform(get("/api/session")).andExpect(status().isOk())

@@ -55,6 +55,13 @@ class LedgerController {
                    Map<String, Long> categories, Map<String, PaymentTotal> payments) {}
     private record SpendGroup(LocalDate spentOn, String category, String payment, int entries, long paise) {}
 
+    // Unlike /session, a container probe must not allocate a session or CSRF token.
+    @GetMapping("/health")
+    Map<String, String> health() {
+        db.sql("SELECT 1").query(Integer.class).single();
+        return Map.of("status", "UP");
+    }
+
     @GetMapping("/session")
     Session session(Principal user, CsrfToken token) {
         return new Session(user != null, token.getToken(), user == null ? null : user.getName());
