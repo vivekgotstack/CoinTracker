@@ -23,6 +23,13 @@ export const config = {
         { key: 'Referrer-Policy', value: 'same-origin' },
       ],
     },
+    {
+      source: '/CoinTracker.mobileconfig',
+      headers: [
+        { key: 'Content-Type', value: 'application/x-apple-aspen-config' },
+        { key: 'Cache-Control', value: 'no-store' },
+      ],
+    },
     { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
     { source: '/api/:path*', headers: [{ key: 'Cache-Control', value: 'private, no-store' }] },
   ],

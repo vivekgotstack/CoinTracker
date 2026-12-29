@@ -50,25 +50,26 @@ test('Safari shows its menu location only in the browser, never a fake install b
   assert.equal(fixture({ standalone: true }).installer.getSnapshot(), 'hidden')
 })
 
-test('iPhone Share opens immediately with only the public URL and keeps installation available', async () => {
-  const sent = []
-  const { installer } = fixture({ userAgent: 'iPhone', share: async data => { sent.push(data) } })
-  assert.equal(installer.getSnapshot(), 'apple-menu')
-  assert.equal(installer.canShare, true)
-  const request = installer.shareLink()
-  assert.deepEqual(sent, [{ title: 'CoinTracker', url: 'https://app.example.org/' }])
-  await request
-  assert.equal(installer.getSnapshot(), 'apple-menu')
+test('iPhone installation never opens the link sharing sheet, even inside Safari', async () => {
+  let calls = 0
+  for (const nav of [
+    {userAgent: 'Mozilla/5.0 (iPhone) Version/26.0 Mobile Safari/604.1', standalone: false},
+    {userAgent: 'iPhone'},
+    {platform: 'MacIntel', maxTouchPoints: 5},
+  ]) {
+    const { installer } = fixture({...nav, share: async () => { calls++ }})
+    assert.equal(installer.getSnapshot(), 'apple-menu')
+    assert.equal('shareLink' in installer, false)
+    await installer.request()
+    assert.equal(calls, 0)
+  }
 })
 
-test('iOS handles cancelled sharing, blocked sharing and missing Web Share separately', async () => {
-  const nav = { standalone:false, share: async () => { throw new DOMException('Cancelled', 'AbortError') } }
-  const { installer } = fixture(nav)
-  await assert.doesNotReject(installer.shareLink())
-  nav.share = async () => { throw new DOMException('Blocked', 'NotAllowedError') }
-  await assert.rejects(installer.shareLink(), {name:'NotAllowedError'})
-  const tablet = fixture({ platform:'MacIntel', maxTouchPoints:5 }).installer
-  assert.equal(tablet.getSnapshot(), 'apple-menu')
-  assert.equal(tablet.canShare, false)
-  assert.equal(tablet.appUrl, 'https://app.example.org/')
+test('a real browser install prompt takes priority over Safari hints', async () => {
+  let calls = 0
+  const { installer } = fixture({ standalone: false, install: async () => { calls++ } })
+  assert.equal(installer.getSnapshot(), 'ready')
+  await installer.request()
+  assert.equal(calls, 1)
+  assert.equal(installer.getSnapshot(), 'hidden')
 })

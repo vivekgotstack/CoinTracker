@@ -14,8 +14,6 @@ export function createInstaller(browser: Window) {
   const listeners = new Set<() => void>()
   const appleMobile = nav.standalone === false || /iPhone|iPad|iPod/.test(nav.userAgent)
     || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1)
-  // Share only the public address, without query parameters or ledger data.
-  const appUrl = browser.location.origin + '/'
   let pending: InstallPrompt | undefined
   let installed = false
   let prompting = false
@@ -27,6 +25,7 @@ export function createInstaller(browser: Window) {
     }
     if (prompting) return 'prompting'
     if (native || pending) return 'ready'
+    // Web Share sends links. Only Safari can present its Home Screen action.
     return appleMobile ? 'apple-menu' : 'hidden'
   }
 
@@ -83,15 +82,6 @@ export function createInstaller(browser: Window) {
   return {
     request,
     getSnapshot,
-    appUrl,
-    canShare: typeof nav.share === 'function',
-    async shareLink() {
-      try {
-        await nav.share({ title: 'CoinTracker', url: appUrl })
-      } catch (error) {
-        if (!(error instanceof Error && error.name === 'AbortError')) throw error
-      }
-    },
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }

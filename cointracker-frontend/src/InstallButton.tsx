@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { ChevronRight, CircleEllipsis, Copy, Download, Share, X } from 'lucide-react'
+import { CircleEllipsis, Download, Share, X } from 'lucide-react'
 import { createInstaller } from './installation'
 
 const installer = typeof window === 'undefined' ? undefined : createInstaller(window)
@@ -14,18 +14,14 @@ function useInstallState() {
 export function InstallButton({ compact = false, disabled = false }) {
   const state = useInstallState()
   if (!installer) return null
-  if (state === 'apple-menu') return <AppleShare installer={installer} compact={compact} disabled={disabled}/>
+  if (state === 'apple-menu') return compact ? null : <SafariPath/>
   return <NativeInstall installer={installer} compact={compact} disabled={disabled} state={state}/>
 }
 
 function SafariPath() {
-  return <span className="apple-install">
-    <span>Safari <CircleEllipsis size={17} aria-label="More menu"/></span>
-    <ChevronRight size={13} aria-hidden="true"/>
-    <span><Share size={16} aria-hidden="true"/> Share</span>
-    <ChevronRight size={13} aria-hidden="true"/>
-    <span>Add to Home Screen</span>
-  </span>
+  return <div className="apple-install">
+    <span>In Safari&apos;s address bar menu <CircleEllipsis size={16} aria-label="More"/>, choose <Share size={16} aria-hidden="true"/> <b>Share</b> then <b>Add to Home Screen</b>.</span>
+  </div>
 }
 
 export function SafariShortcut() {
@@ -41,45 +37,6 @@ export function SafariShortcut() {
 
 type ActionProps = {
   installer: ReturnType<typeof createInstaller>; compact: boolean; disabled: boolean
-}
-
-function AppleShare({ installer, compact, disabled }: ActionProps) {
-  const [copy, setCopy] = useState(!installer.canShare)
-  const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState('')
-  useEffect(() => {
-    if (!status) return
-    const timer = setTimeout(() => setStatus(''), 5000)
-    return () => clearTimeout(timer)
-  }, [status])
-
-  async function share() {
-    if (busy) return
-    setBusy(true)
-    setStatus('')
-    try {
-      if (copy) {
-        await navigator.clipboard.writeText(installer.appUrl)
-        setStatus('Link copied. Open it in Safari to add it to your Home Screen.')
-      } else {
-        await installer.shareLink()
-      }
-    } catch {
-      setCopy(true)
-      setStatus(copy ? installer.appUrl : 'Sharing is unavailable here. Copy the link and open it in Safari.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return <>
-    <button type="button" className="install" disabled={disabled || busy} onClick={share}>
-      {copy ? <Copy size={17} aria-hidden="true"/> : <Share size={18} aria-hidden="true"/>}
-      {copy ? 'Copy link' : compact ? 'Share' : 'Share CoinTracker'}
-    </button>
-    {!compact && <SafariPath/>}
-    {status && <span className="toast" role="status">{status}</span>}
-  </>
 }
 
 function NativeInstall({ installer, compact, disabled, state }: ActionProps & { state: ReturnType<typeof useInstallState> }) {

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadVersion</key><integer>1</integer>
+  <key>PayloadUUID</key><string>8AD75C26-1C63-4213-8A9D-0DD99E5B9B27</string>
+  <key>PayloadIdentifier</key><string>app.vercel.monthlymoneytrack.cointracker</string>
+  <key>PayloadDisplayName</key><string>CoinTracker Home Screen</string>
+  <key>PayloadDescription</key><string>Adds one removable Home Screen icon for https://monthlymoneytrack.vercel.app/. Opens the CoinTracker website in full screen.</string>
+  <key>PayloadRemovalDisallowed</key><false/>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key><string>com.apple.webClip.managed</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>PayloadUUID</key><string>7FFAE4BB-3747-45D5-BFEF-3DED5D337BFE</string>
+      <key>PayloadIdentifier</key><string>app.vercel.monthlymoneytrack.cointracker.webclip</string>
+      <key>PayloadDisplayName</key><string>CoinTracker</string>
+      <key>Label</key><string>CoinTracker</string>
+      <key>URL</key><string>https://monthlymoneytrack.vercel.app/</string>
+      <key>FullScreen</key><true/>
+      <key>IsRemovable</key><true/>
+      <key>Precomposed</key><true/>
+      <key>Icon</key>
+      <data>
+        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
+        rkJggg==
+      </data>
+    </dict>
+  </array>
+</dict>
+</plist>
