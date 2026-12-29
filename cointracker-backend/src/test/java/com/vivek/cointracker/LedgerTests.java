@@ -36,8 +36,12 @@ class LedgerTests {
     private String csrf;
 
     private ConfigurableWebApplicationContext start(Path dir) {
+        return start(dir, "latest");
+    }
+
+    private ConfigurableWebApplicationContext start(Path dir, String target) {
         var ctx = (ConfigurableWebApplicationContext) SpringApplication.run(CointrackerApplication.class,
-                "--server.port=0", "--cointracker.data=" + dir.toAbsolutePath(),
+                "--spring.flyway.target=" + target, "--server.port=0", "--cointracker.data=" + dir.toAbsolutePath(),
                 "--logging.level.root=WARN");
         mvc = MockMvcBuilders.webAppContextSetup(ctx)
                 .addFilter(ctx.getBean("springSecurityFilterChain", Filter.class), "/*").build();
@@ -66,6 +70,70 @@ class LedgerTests {
         info = request(get("/api/session"), 200);
         assertTrue(info.get("signedIn").asBoolean());
         csrf = info.get("csrf").asString();
+    }
+
+    @Test
+    void upgradeKeepsExistingExpenseAndRevision(@TempDir Path dir) throws Exception {
+        try (var ctx = start(dir, "1")) {
+            var db = ctx.getBean(JdbcClient.class);
+            db.sql("INSERT INTO accounts VALUES('legacy','unused')").update();
+            db.sql("INSERT INTO organizations(username,name) VALUES('legacy','HQ')").update();
+            db.sql("""
+                    INSERT INTO expenses(id, org_id, title, paise, category, payment, spent_on, revision)
+                    VALUES(RANDOM_UUID(),1,'Taxi',7500,'Travel','Cash','2025-01-01',4)
+                    """).update();
+        }
+        try (var ctx = start(dir)) {
+            var db = ctx.getBean(JdbcClient.class);
+            assertEquals(1, db.sql("""
+                    SELECT COUNT(*) FROM expenses WHERE paise=7500 AND category='Travel'
+                    AND revision=4 AND income_source IS NULL
+                    """).query(Integer.class).single());
+        }
+    }
+
+    @Test
+    void incomeIsSeparateFromSpendingAndSurvivesRestore(@TempDir Path dir) throws Exception {
+        try (var ctx = start(dir)) {
+            login("income-owner", true);
+            assertTrue(request(get("/api/session"), 200).get("incomeEnabled").asBoolean());
+            request(post(ORGS).contentType("application/json").content("{\"name\":\"HQ\"}"), 200);
+            String income = ORGS + "/1/income";
+            String all = MONTH + "&includeIncome=true";
+            var id = UUID.randomUUID();
+            String sale = """
+                    {"id":"%s","title":"Invoice","paise":12550,"category":"Sales",
+                     "spentOn":"2025-01-16","payment":"Bank","note":"","revision":0,"income":true}
+                    """.formatted(id);
+            request(post(EXPENSES).contentType("application/json").content(sale), 400);
+            for (int i = 0; i < 2; i++) request(post(income).contentType("application/json").content(sale), 200);
+            String cost = sale.replace(id.toString(), UUID.randomUUID().toString()).replace("Sales", "Office")
+                    .replace("12550", "700").replace("true", "false");
+            request(post(EXPENSES).contentType("application/json").content(cost), 200);
+            assertEquals(1, request(get(EXPENSES + MONTH), 200).get("expenses").size());
+            assertEquals(2, request(get(EXPENSES + all), 200).get("expenses").size());
+            var summary = request(get(SUMMARY + all), 200);
+            assertEquals(700, summary.get("total").asLong());
+            assertEquals(700, summary.get("daily").get(15).asLong());
+            assertEquals(12550, summary.get("incomeTotal").asLong());
+            assertEquals(1, summary.get("incomePayments").get("Bank").get("count").asInt());
+            assertEquals(700, request(get(SUMMARY + "?month=2025-02"), 200).get("previousTotal").asLong());
+            String item = income + "/" + id;
+            String edit = sale.replace("12550", "2900").replace("Sales", "Services");
+            request(put(item).contentType("application/json").content(edit), 200);
+            request(put(item).contentType("application/json").content(edit), 409);
+            request(delete(EXPENSES + "/" + id + "?revision=1"), 409);
+            request(delete(item + "?revision=1"), 200);
+            assertEquals(0, request(get(SUMMARY + all), 200).get("incomeCount").asInt());
+            assertTrue(request(get(ORGS + "/1/trash"), 200).isEmpty());
+            var deleted = request(get(ORGS + "/1/trash?includeIncome=true"), 200).get(0);
+            assertTrue(deleted.get("income").asBoolean());
+            assertEquals("Services", deleted.get("category").asString());
+            request(post(item + "/restore?revision=2"), 200);
+            assertEquals(2900, request(get(SUMMARY + all), 200).get("incomeTotal").asLong());
+            login("another-owner", true);
+            request(post(income).contentType("application/json").content(sale), 404);
+        }
     }
 
     @Test
