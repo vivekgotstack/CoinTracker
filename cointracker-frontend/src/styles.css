@@ -21,7 +21,7 @@ b,strong{font-weight:620;color:var(--ink)}
 small{display:block;font-weight:400;color:var(--muted);margin-top:4px;font-size:12px}
 .wrap{width:min(1136px,92%);margin-inline:auto}
 header{background:white;border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
-.top,.account,.org,nav,.brand,.page-title,.section-title,.item,.category,.payment,.compare,.actions,.report-line,.sheet-title,.org-label,.year,.steps li,.hero-title,.offline{display:flex;align-items:center}
+.top,.account,.org,nav,.brand,.page-title,.section-title,.item,.category,.payment,.compare,.actions,.report-line,.sheet-title,.org-label,.year,.hero-title,.offline{display:flex;align-items:center}
 .top{height:76px;gap:clamp(28px,6vw,84px)}
 .brand{gap:10px;font-size:22px;font-weight:710;letter-spacing:-.055em}
 nav{gap:28px;height:100%}
@@ -37,6 +37,20 @@ nav button[aria-current]:after{position:absolute;content:"";height:3px;inset:aut
 .settings{border:1px solid #e1e6ef;background:#fff;border-radius:50%}
 .dashboard{padding-block:36px 60px;display:flex;flex-direction:column;gap:25px}
 .page-title{gap:14px;margin-bottom:2px}
+.entry-actions{display:flex;gap:10px}
+.primary.income-add{background:#08785c}
+.primary.income-add:enabled:hover{background:#05624b}
+.cashflow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:20px 0;font-size:14px;color:var(--muted)}
+.cashflow div{padding-inline:clamp(12px,3vw,30px)}
+.cashflow div+div{border-left:1px solid var(--line)}
+.cashflow strong{display:block;color:var(--ink);font-size:clamp(16px,2.4vw,26px);margin-top:6px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.cashflow .deficit{color:#b23742}
+.cashflow .credit,.expense .credit,.report-line .credit{color:#067455}
+.Sales,.Services,.Salary,.Interest,.Refund{--accent:#078461;--soft:#e2f8f0;--tint:#067455}
+.reports h3{padding:14px 24px;background:#f8f9fc;font-size:14px}
+.type-filter{align-self:flex-start;display:flex;padding:4px;border-radius:12px;background:#e8eef7}
+.type-filter button{min-height:38px;padding:0 18px;font-weight:600;color:var(--muted);border-radius:9px}
+.type-filter button[aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 4px #233a631a}
 .page-title h1{margin-right:auto}
 .primary,.month,.danger{border-radius:11px;min-height:45px;padding:0 18px;font-weight:600}
 .primary,.danger{color:white;background:var(--blue);box-shadow:0 3px 6px #2455ee1a,inset 0 1px 1px #ffffff24}
@@ -106,7 +120,7 @@ nav button[aria-current]:after{position:absolute;content:"";height:3px;inset:aut
 .report-line{min-height:60px;gap:12px;padding:0 27px;color:var(--muted);font-size:14px}
 .report-line b{margin-left:auto}
 .report-line:last-child{background:#f8f9fc}
-.muted,.welcome-box p,.empty,.steps{color:var(--muted);font-size:15px}
+.muted,.welcome-box p,.empty{color:var(--muted);font-size:15px}
 .empty{display:grid;justify-items:center;place-content:center;text-align:center;min-height:196px;gap:10px;padding:20px}
 .empty h3{font-size:18px}
 .empty svg{color:#9baac4}
@@ -132,8 +146,12 @@ textarea{resize:vertical;min-height:78px}
 .welcome-box p{margin-bottom:24px}
 .welcome-box .brand{justify-content:flex-start}
 .welcome-box .tile{width:50px;height:50px;border-radius:16px}
-.install-link{margin-top:10px;width:100%;min-height:43px}
-.install{color:#576782;border-top:1px solid var(--line);padding-top:15px;font-weight:500}
+.switch-login,.welcome-box .install{margin-top:10px;width:100%;min-height:45px}
+.install{color:var(--blue);font-weight:600}
+.apple-install{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;font-size:13px}
+.welcome-box .install,.account .install{background:#edf2ff;border-radius:11px}
+.account .install{min-height:44px;flex:none;gap:6px;padding-inline:12px;margin-left:auto}
+.account .install+.settings{margin-left:0}
 .welcome-box label[for=password]{margin-top:17px}
 .welcome-box small{line-height:1.5}
 label,legend,summary{display:block;color:#38465d;font-size:14px;font-weight:590}
@@ -145,14 +163,12 @@ dialog::backdrop{background:#101d385e;backdrop-filter:blur(3px)}
 .sheet-title,.year{justify-content:space-between;gap:10px;margin-bottom:22px}
 .sheet-title h2{font-size:22px}
 .sheet-title .icon{margin:-5px -5px -5px 0;background:#f4f6fa;border-radius:50%;width:36px;height:36px}
-.sheet-title svg,.menu svg,.steps svg{width:19px;height:19px}
+.sheet-title svg,.menu svg{width:19px;height:19px}
 .menu{display:grid}
-.menu button,.steps li{min-height:54px;text-align:left;justify-content:flex-start;gap:13px;border-top:1px solid var(--line);padding:10px 0;font-size:15px;overflow-wrap:anywhere}
+.menu button{min-height:54px;text-align:left;justify-content:flex-start;gap:13px;border-top:1px solid var(--line);padding:10px 0;font-size:15px;overflow-wrap:anywhere}
 .menu button>svg:first-child{color:#667897}
 .menu button>:last-child:not(:first-child){margin-left:auto;flex:none}
-.menu button.link svg,.steps svg{color:var(--blue)}
-.steps{padding:0;line-height:1.5}
-.steps li:last-child{border-bottom:1px solid var(--line)}
+.menu button.link svg,.menu button.install svg{color:var(--blue)}
 .year{margin-bottom:10px}
 .months{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
 .months button,.chips button,.methods button{border:1px solid var(--line);border-radius:10px;min-height:42px;color:#58667e}
@@ -195,21 +211,28 @@ p[role=alert],.welcome-box p[role=alert]{margin:10px 0 0;color:#af343f;font-size
   .wrap{width:calc(100% - 34px);max-width:590px}
   .top{height:64px;gap:12px}
   .brand img{width:34px;height:34px}
-  .top:has(nav) .brand span{display:none}
+  .top:has(nav,.install) .brand span{display:none}
   .account{flex:1}
   .org{gap:7px;max-width:calc(100% - 52px);font-size:16px;letter-spacing:-.02em}
   .org span{max-width:100%}
   .settings{margin-left:auto;border:none;width:40px;height:40px}
-  nav{position:fixed;z-index:2;bottom:0;left:0;width:100%;height:calc(70px + env(safe-area-inset-bottom));padding:4px 39% env(safe-area-inset-bottom) 2%;background:white;border-top:1px solid var(--line);gap:0;justify-content:space-evenly}
+  nav{position:fixed;z-index:2;bottom:0;left:0;width:100%;height:calc(70px + env(safe-area-inset-bottom));padding:4px 2% env(safe-area-inset-bottom) 2%;background:white;border-top:1px solid var(--line);gap:0;justify-content:space-evenly}
   nav button{font-size:11.5px;gap:5px;flex:1;flex-direction:column}
   nav svg{display:block;width:21px;height:21px}
   nav button[aria-current]:after{display:none}
   .dashboard{gap:16px;padding:22px 0 calc(100px + env(safe-area-inset-bottom))}
-  .page-title{gap:8px;margin-bottom:0}
+  .page-title{gap:12px 6px;margin-bottom:0;flex-wrap:wrap}
+  .entry-actions,.type-filter{width:100%}
+  .type-filter button{flex:1;padding:0 6px;font-size:14px}
+  .cashflow{font-size:12px;padding-block:15px}
+  .cashflow div{padding-inline:9px}
+  .cashflow strong{font-size:clamp(14px,4vw,18px)}
+  .section-title:has(strong),.report-line{flex-wrap:wrap;overflow-wrap:anywhere}
+  .section-title:has(strong){gap:8px}
   h1{font-size:26px}h2{font-size:17px}
   .month{font-size:13px;min-height:40px;padding-inline:10px;gap:7px}
   .month svg{width:16px}
-  .add{position:fixed;bottom:calc(12px + env(safe-area-inset-bottom));right:3%;width:35%;min-height:46px;padding:0 5px;gap:4px;border-radius:13px;font-size:14px;z-index:3}
+  .add{flex:1;min-height:46px;padding:0 5px;gap:4px;border-radius:13px;font-size:14px}
   .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
   .summary{display:contents}
   .breakdown{order:3;padding:22px 20px}

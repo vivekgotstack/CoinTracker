@@ -1,15 +1,16 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { Building2, CalendarDays, ChartPie, Check, ChevronDown, ChevronRight, CloudOff,
-  LayoutDashboard, LogOut, PencilLine, Plus, ReceiptText, RotateCcw, Settings, Smartphone, Trash2 } from 'lucide-react'
+  LayoutDashboard, LogOut, PencilLine, Plus, ReceiptText, RotateCcw, Settings, Trash2 } from 'lucide-react'
 import { api, currentMonth, dateText, download, message, money, SignedOut } from './ledger'
 import type { Category, Expense, MonthlySummary, Org, Session, Statement } from './ledger'
-import { Brand, Dialog, EntryForm, Install, Login, MonthPicker, OrgForm } from './Forms'
+import { Brand, Dialog, EntryForm, Login, MonthPicker, OrgForm } from './Forms'
+import { InstallButton } from './InstallButton'
 import { Expenses, ExpenseList, Reports, Summary } from './Overview'
 
-const pages = {Overview:LayoutDashboard, Expenses:ReceiptText, Reports:ChartPie}
+const pages = {Overview:LayoutDashboard, Transactions:ReceiptText, Reports:ChartPie}
 type Page = keyof typeof pages
 type Modal = 'Organizations'|'New organization'|'Rename organization'|'Choose month'|'Add expense'|
-  'Edit expense'|'Settings'|'Deleted expenses'|'Add to Home Screen'
+  'Edit expense'|'Add income'|'Edit income'|'Settings'|'Deleted transactions'
 
 function storedOrg() {
   try { return Number(localStorage.getItem('cointracker.org')) } catch { return 0 }
@@ -35,8 +36,9 @@ export function App() {
 
   const org = orgs.find(o=>o.id === selected) ?? orgs[0]
   const path = '/organizations/' + org?.id
-  const expensesUrl = path + '/expenses?month=' + month
-  const query = page === 'Expenses' ? expensesUrl : path + '/summary?month=' + month
+  const period = '?month=' + month + '&includeIncome=true'
+  const expensesUrl = path + '/expenses' + period
+  const query = page === 'Transactions' ? expensesUrl : path + '/summary' + period
   // A background refresh should keep the search form mounted, but never show another ledger.
   const data = result?.query === query ? result : null
   const summary = data?.statement && 'total' in data.statement ? data.statement : null
@@ -131,12 +133,12 @@ export function App() {
       setNotice(rename ? 'Organization renamed' : 'Organization created')
     })
   }
-  function open(item?:Expense) {
+  function open(item?:Expense, income = item?.income ?? false) {
     setEditing(item)
-    show(item ? 'Edit expense' : 'Add expense')
+    show(income ? (item ? 'Edit income' : 'Add income') : (item ? 'Edit expense' : 'Add expense'))
   }
   function mutate(item:Expense, action:'add'|'edit'|'delete'|'restore') {
-    const url = path + '/expenses' + (action==='add'?'':'/'+item.id)
+    const url = path + (item.income ? '/income' : '/expenses') + (action==='add'?'':'/'+item.id)
     const rev = '?revision=' + item.revision
     void run(async()=>{
       if (action==='delete') await api(url+rev,session?.csrf,'DELETE')
@@ -145,18 +147,18 @@ export function App() {
       show()
       setEditing(undefined)
       if (action!=='delete') setMonth(item.spentOn.slice(0,7))
-      setNotice({add:'Expense saved',edit:'Changes saved',delete:'Moved to deleted expenses',restore:'Expense restored'}[action])
+      const kind = item.income ? 'Income' : 'Expense'
+      setNotice({add:kind + ' saved',edit:'Changes saved',delete:'Moved to deleted transactions',restore:kind + ' restored'}[action])
       reload()
     })
   }
   function chooseMonth(value:string) {setMonth(value);show()}
-  const install = ()=>show('Add to Home Screen')
   const dialog = modal && <Dialog title={modal} close={()=>show()} busy={busy}>
-    {modal==='Add to Home Screen' && <Install/>}
     {modal==='Choose month' && <MonthPicker month={month} choose={chooseMonth}/>}
     {(modal==='New organization' || modal==='Rename organization') && <OrgForm
       name={modal==='Rename organization'?org.name:undefined} save={saveOrg} error={error} busy={busy}/>}
-    {(modal==='Edit expense' || modal==='Add expense') && <EntryForm org={org.name} month={month} entry={editing}
+    {(modal==='Edit expense' || modal==='Add expense' || modal==='Edit income' || modal==='Add income') &&
+      <EntryForm income={modal.endsWith('income')} org={org.name} month={month} entry={editing}
       busy={busy} error={error} save={item=>mutate(item,editing?'edit':'add')} remove={item=>mutate(item,'delete')}/>}
     {modal==='Organizations' && <div className="menu">
       {orgs.map(o=><button key={o.id} onClick={()=>switchOrg(o.id)}><Building2/>{o.name}{o.id===org.id && <Check/>}</button>)}
@@ -166,17 +168,17 @@ export function App() {
       {org && <>
         <button onClick={()=>show('Rename organization')}><PencilLine/>Rename organization<ChevronRight/></button>
         <button disabled={busy} onClick={()=>run(async()=>{
-          setTrash(await api<Expense[]>(path+'/trash')); show('Deleted expenses')
-        })}><Trash2/>Deleted expenses<ChevronRight/></button>
+          setTrash(await api<Expense[]>(path+'/trash?includeIncome=true')); show('Deleted transactions')
+        })}><Trash2/>Deleted transactions<ChevronRight/></button>
       </>}
-      <button onClick={install}><Smartphone/>Add to Home Screen<ChevronRight/></button>
+      <InstallButton disabled={busy}/>
       <button disabled={busy} onClick={()=>run(async()=>{await api('/logout',session?.csrf,'POST');expired()})}><LogOut/>Sign out ({session?.username})</button>
       {error && <p role="alert">{error}</p>}
     </div>}
-    {modal==='Deleted expenses' && <div className="menu">
-      {!trash.length && <p className="muted">No deleted expenses for {org.name}.</p>}
+    {modal==='Deleted transactions' && <div className="menu">
+      {!trash.length && <p className="muted">No deleted transactions for {org.name}.</p>}
       {trash.map(item=><button key={item.id} disabled={busy} onClick={()=>mutate(item,'restore')}>
-        <span>{item.title} · {money(item.paise)}<small>{item.spentOn}</small></span>
+        <span>{item.title} · {money(item.paise)}<small>{item.income ? 'Income' : 'Expense'} / {item.spentOn}</small></span>
         <span className="link"><RotateCcw size={16}/> Restore</span>
       </button>)}
       {error && <p role="alert">{error}</p>}
@@ -187,7 +189,7 @@ export function App() {
     <Brand/><p role="alert">{startupError}</p><button className="primary wide" onClick={refresh}>Try again</button>
   </div></main>
   if (!session) return <main className="welcome"><Brand/></main>
-  if (!session.signedIn) return <><Login refresh={refresh} install={install}/>{dialog}</>
+  if (!session.signedIn) return <Login refresh={refresh}/>
   const nav = <nav aria-label="Main">{(Object.keys(pages) as Page[]).map(name=>{
     const Icon=pages[name]
     return <button key={name} aria-current={page===name?'page':undefined} onClick={()=>go(name)}><Icon size={18}/>{name}</button>
@@ -198,26 +200,30 @@ export function App() {
       {org && nav}
       <div className="account">
         {org && <button className="org" onClick={()=>show('Organizations')}><Building2 size={18}/><span>{org.name}</span><ChevronDown size={16}/></button>}
+        <InstallButton compact disabled={busy}/>
         <button className="icon settings" aria-label="Settings" onClick={()=>show('Settings')}><Settings size={21}/></button>
       </div>
     </div></header>
     {!online && <div className="offline"><CloudOff size={17}/>Offline. Reconnect before saving.</div>}
     {!org ? <main className="welcome setup"><div className="panel welcome-box">
       <span className="tile Office"><Building2/></span><h1>Create an organization</h1>
-      <p>Each organization has its own expense history. Start with a name.</p>
+      <p>Each organization has its own transaction history. Start with a name.</p>
       <OrgForm save={saveOrg} busy={busy} error={error}/>
     </div></main> :
     <main className="wrap dashboard">
       <div className="page-title"><h1>{page}</h1>
         <button className="month" onClick={()=>show('Choose month')}><CalendarDays size={18}/>{dateText(month+'-01',{month:'long',year:'numeric'})}<ChevronDown size={16}/></button>
-        <button className="primary add" onClick={()=>open()}><Plus size={20}/>Add expense</button>
+        <div className="entry-actions">
+          {session.incomeEnabled && <button className="primary add income-add" onClick={()=>open(undefined,true)}><Plus size={19}/>Add income</button>}
+          <button className="primary add" onClick={()=>open()}><Plus size={19}/>Add expense</button>
+        </div>
       </div>
       {data?.error ? <section className="panel empty"><p role="alert">{data.error}</p>
         <button className="link" onClick={reload}>Try again</button></section> :
-        !data?.statement ? <section className="panel empty">Loading expenses…</section> : <>
-          {summary && <Summary month={month} statement={summary} filter={key=>go('Expenses',key)}/>}
-          {page==='Overview' && summary && <ExpenseList rows={summary.expenses} open={open} viewAll={()=>go('Expenses')}/>}
-          {page==='Expenses' && <Expenses key={category} initial={category} rows={data.statement.expenses} open={open}/>}
+        !data?.statement ? <section className="panel empty">Loading transactions…</section> : <>
+          {summary && <Summary month={month} statement={summary} filter={key=>go('Transactions',key)}/>}
+          {page==='Overview' && summary && <ExpenseList rows={summary.expenses} open={open} viewAll={()=>go('Transactions')}/>}
+          {page==='Transactions' && <Expenses key={category} initial={category} incomeEnabled={session.incomeEnabled} rows={data.statement.expenses} open={open}/>}
           {page==='Reports' && summary && <Reports statement={summary} exportMonth={exportMonth} busy={busy} error={modal?'':error}/>}
         </>}
     </main>}

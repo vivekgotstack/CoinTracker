@@ -1,6 +1,6 @@
 import { Banknote, Building2, CarFront, CreditCard, Ellipsis, Landmark, Megaphone, Smartphone, Users, Utensils, Zap } from 'lucide-react'
 
-export const categories = {
+const spending = {
   Office: { icon: Building2, color: '#3466fa' },
   Travel: { icon: CarFront, color: '#8c60ed' },
   Food: { icon: Utensils, color: '#f59a36' },
@@ -9,6 +9,17 @@ export const categories = {
   Salaries: { icon: Users, color: '#17a3d9' },
   Other: { icon: Ellipsis, color: '#94a2ba' },
 }
+const sources = {
+  Sales: { icon: CreditCard, color: '#078461' },
+  Services: { icon: Users, color: '#078461' },
+  Salary: { icon: Banknote, color: '#078461' },
+  Interest: { icon: Landmark, color: '#078461' },
+  Refund: { icon: Banknote, color: '#078461' },
+  Other: spending.Other,
+}
+export const categories = { ...spending, ...sources }
+export const expenseCategories = Object.keys(spending) as Category[]
+export const incomeCategories = Object.keys(sources) as Category[]
 export const payments = { UPI: Smartphone, Cash: Banknote, Card: CreditCard, Bank: Landmark }
 export type Category = keyof typeof categories
 export type Payment = keyof typeof payments
@@ -22,16 +33,20 @@ export type Expense = {
   spentOn: string
   note: string
   revision: number
+  income?: boolean
 }
 export type Statement = { expenses: Expense[]; previousTotal: number }
 export type MonthlySummary = Statement & {
   count: number
   total: number
+  incomeTotal?: number
+  incomeCount?: number
+  incomePayments?: Partial<Record<Payment, { count: number; paise: number }>>
   daily: number[]
   categories: Partial<Record<Category, number>>
   payments: Partial<Record<Payment, { count: number; paise: number }>>
 }
-export type Session = { signedIn: boolean; csrf: string; username: string | null }
+export type Session = { signedIn: boolean; incomeEnabled?: boolean; csrf: string; username: string | null }
 export const categoryList = Object.keys(categories) as Category[]
 export const paymentList = Object.keys(payments) as Payment[]
 export const total = (rows: Expense[]) => rows.reduce((sum, row) => sum + row.paise, 0)
@@ -57,7 +72,7 @@ export function dateText(iso: string, options: Intl.DateTimeFormatOptions) {
 const wholeRupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
 const fractionalRupees = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export function money(paise: number) {
-  return '₹' + (paise % 100 ? fractionalRupees : wholeRupees).format(paise / 100)
+  return (paise < 0 ? '-₹' : '₹') + (paise % 100 ? fractionalRupees : wholeRupees).format(Math.abs(paise) / 100)
 }
 export function toPaise(amount: string) {
   if (!/^[0-9]{1,9}([.][0-9]{0,2})?$/.test(amount)) return 0
@@ -67,8 +82,8 @@ export function toPaise(amount: string) {
 
 export function expenseCsv(rows: Expense[], name: string) {
   const data = [
-    ['Date', 'Organization', 'Expense', 'Category', 'Payment', 'Amount (INR)', 'Note'],
-    ...rows.map(e => [e.spentOn, name, e.title, e.category, e.payment, (e.paise / 100).toFixed(2), e.note])
+    ['Type', 'Date', 'Organization', 'Title', 'Category', 'Payment', 'Amount (INR)', 'Note'],
+    ...rows.map(e => [e.income ? 'Income' : 'Expense', e.spentOn, name, e.title, e.category, e.payment, (e.paise / 100).toFixed(2), e.note])
   ]
   return data.map(row => row.map(value => {
     const safe = /^\s*[=+@-]/.test(value) ? "'" + value : value

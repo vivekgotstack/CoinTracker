@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, ArrowRight, ChevronRight, Download, ReceiptText, Search } from 'lucide-react'
-import { categories, categoryList, currentMonth, dateText, money, payments, paymentList, shift, today, total } from './ledger'
+import { categories, categoryList, expenseCategories, incomeCategories, currentMonth, dateText, money, payments, paymentList, shift, today, total } from './ledger'
 import type { Category, Expense, MonthlySummary } from './ledger'
 
 type OverviewProps = {
@@ -50,7 +50,14 @@ export function Summary({ month, statement, filter }: OverviewProps) {
   const parts = categoryList.map(key => ({ key, value: statement.categories[key] ?? 0 }))
     .filter(p => p.value).sort((a,b) => b.value - a.value)
   const previous = dateText(shift(month, -1) + '-01', {month:'long'})
-  return <div className="summary">
+  const net = (statement.incomeTotal ?? 0) - sum
+  return <>
+    {statement.incomeTotal != null && <section className="panel cashflow" aria-label="Monthly cash flow">
+      <div>Income<strong className="credit">{money(statement.incomeTotal)}</strong></div>
+      <div>Expenses<strong>{money(sum)}</strong></div>
+      <div>Net balance<strong className={net < 0 ? 'deficit' : 'credit'}>{money(net)}</strong></div>
+    </section>}
+    <div className="summary">
     <section className="hero">
       <div className="hero-title"><ReceiptText size={19}/>Total spent</div>
       <div className={'big-number' + (sum > 999999999 ? ' compact' : '')}>{money(sum)}</div>
@@ -87,7 +94,8 @@ export function Summary({ month, statement, filter }: OverviewProps) {
         </div>
       </div>
     </section>
-  </div>
+    </div>
+  </>
 }
 
 const pageSize = 50
@@ -96,15 +104,19 @@ export function ExpenseList({ rows, open, viewAll }: {
   rows: Expense[]; open: (row: Expense) => void; viewAll?: () => void
 }) {
   const [limit, setLimit] = useState(pageSize)
+  const incoming = rows.filter(row => row.income)
+  const mixed = incoming.length > 0 && incoming.length < rows.length
+  const label = incoming.length === 0 ? 'expense' : 'transaction'
+  const amount = mixed ? 2 * total(incoming) - total(rows) : total(rows)
   return <section className="panel list">
     <div className="section-title">
-      <h2>{viewAll ? 'Recent expenses' : rows.length + (rows.length === 1 ? ' expense' : ' expenses')}</h2>
+      <h2>{viewAll ? 'Recent transactions' : rows.length + ' ' + label + (rows.length === 1 ? '' : 's')}</h2>
       {viewAll ? <button className="link" onClick={viewAll}>View all <ArrowRight size={16}/></button> :
-        <strong>{money(total(rows))}</strong>}
+        <strong>{mixed && 'Net '}{money(amount)}</strong>}
     </div>
-    {!rows.length ? <div className="empty"><ReceiptText size={32}/><h3>{viewAll ? 'No expenses yet' : 'No matching expenses'}</h3>
-      <span>{viewAll ? 'Use Add expense to record your first payment.' : 'Try another month or clear your filters.'}</span></div> : <>
-      <div className="row columns"><span>Expense</span><span>Category</span><span>Date</span><span>Payment</span><span>Amount</span></div>
+    {!rows.length ? <div className="empty"><ReceiptText size={32}/><h3>{viewAll ? 'No transactions yet' : 'No matching transactions'}</h3>
+      <span>{viewAll ? 'Add your first transaction to get started.' : 'Try another month or clear your filters.'}</span></div> : <>
+      <div className="row columns"><span>Transaction</span><span>Category</span><span>Date</span><span>Payment</span><span>Amount</span></div>
       {rows.slice(0, limit).map(row => {
         const Icon = categories[row.category].icon
         const Payment = payments[row.payment]
@@ -115,7 +127,7 @@ export function ExpenseList({ rows, open, viewAll }: {
           </span>
           <span className="category"><i className={'dot ' + row.category}/>{row.category}</span>
           <span>{date}</span><span className="payment"><Payment size={16}/>{row.payment}</span>
-          <b>{money(row.paise)}</b><ChevronRight size={17}/>
+          <b className={row.income ? 'credit' : ''}>{row.income ? '+' : '-'}{money(row.paise)}</b><ChevronRight size={17}/>
         </button>
       })}
       {rows.length > limit && <button className="link more" onClick={()=>setLimit(limit + pageSize)}>
@@ -125,28 +137,35 @@ export function ExpenseList({ rows, open, viewAll }: {
   </section>
 }
 
-export function Expenses({ rows, initial, open }: { rows: Expense[]; initial: Category | ''; open: (row: Expense) => void }) {
+export function Expenses({ rows, initial, open, incomeEnabled }: { incomeEnabled?: boolean; rows: Expense[]; initial: Category | ''; open: (row: Expense) => void }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string>(initial)
   const [payment, setPayment] = useState('')
+  const [kind, setKind] = useState(initial ? 'expense' : '')
+  const choices = kind === 'income' ? incomeCategories : kind === 'expense' || !incomeEnabled ? expenseCategories : categoryList
   const search = query.trim().toLowerCase()
-  const filtered = rows.filter(e => (!category || e.category === category) && (!payment || e.payment === payment)
+  const filtered = rows.filter(e => (!kind || (e.income ? 'income' : 'expense') === kind)
+    && (!category || e.category === category) && (!payment || e.payment === payment)
     && (!search || [e.note, e.title, e.category, e.payment, String(e.paise / 100)].join(' ').toLowerCase().includes(search)))
   return <>
+    {incomeEnabled && <div className="type-filter" role="group" aria-label="Transaction type">
+      {['', 'income', 'expense'].map(value => <button key={value} aria-pressed={kind === value}
+        onClick={()=>{setKind(value); setCategory('')}}>{value === '' ? 'All' : value === 'income' ? 'Income' : 'Expenses'}</button>)}
+    </div>}
     <div className="filters">
-      <label className="search"><Search size={19}/><input type="search" aria-label="Search expenses" placeholder="Search expenses"
+      <label className="search"><Search size={19}/><input type="search" aria-label="Search transactions" placeholder="Search transactions"
         value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <select aria-label="Category" value={category} onChange={e=>setCategory(e.target.value)}>
-        <option value="">All categories</option>{categoryList.map(key=><option key={key}>{key}</option>)}
+        <option value="">All categories</option>{choices.map(key=><option key={key}>{key}</option>)}
       </select>
       <select aria-label="Payment" value={payment} onChange={e=>setPayment(e.target.value)}>
         <option value="">All payments</option>{paymentList.map(key=><option key={key}>{key}</option>)}
       </select>
     </div>
-    {(query || category || payment) && <button className="link clear" onClick={()=>{
-      setQuery(''); setCategory(''); setPayment('')
+    {(query || category || payment || kind) && <button className="link clear" onClick={()=>{
+      setQuery(''); setKind(''); setCategory(''); setPayment('')
     }}>Clear filters</button>}
-    <ExpenseList key={JSON.stringify([search, category, payment])} rows={filtered} open={open}/>
+    <ExpenseList key={JSON.stringify([search, category, payment, kind])} rows={filtered} open={open}/>
   </>
 }
 
@@ -155,15 +174,25 @@ export function Reports({ statement, exportMonth, busy, error }: {
 }) {
   return <section className="panel reports">
     <div className="section-title"><h2>Payment methods</h2>
-      <button className="link" disabled={!statement.count || busy} onClick={exportMonth}><Download size={17}/>{busy ? 'Please wait…' : 'Export CSV'}</button>
+      <button className="link" disabled={(!statement.count && !statement.incomeCount) || busy} onClick={exportMonth}><Download size={17}/>{busy ? 'Please wait…' : 'Export CSV'}</button>
     </div>
     {error && <p className="export-error" role="alert">{error}</p>}
+    {!!statement.incomeCount && <>
+      <h3>Income</h3>
+      {paymentList.map(name=>{
+        const Icon = payments[name]
+        const value = statement.incomePayments?.[name]
+        return value && <div key={name} className="report-line"><Icon size={20}/><strong>{name}</strong>
+          <span>{value.count} {value.count === 1 ? 'payment' : 'payments'}</span><b className="credit">+{money(value.paise)}</b></div>
+      })}
+      <h3>Expenses</h3>
+    </>}
     {paymentList.map(name=>{
       const Icon = payments[name]
       const { count, paise } = statement.payments[name] ?? { count: 0, paise: 0 }
       return <div key={name} className="report-line"><Icon size={20}/><strong>{name}</strong>
         <span>{count} {count === 1 ? 'expense' : 'expenses'}</span><b>{money(paise)}</b></div>
     })}
-    <div className="report-line"><strong>Monthly total</strong><b>{money(statement.total)}</b></div>
+    <div className="report-line"><strong>Total expenses</strong><b>{money(statement.total)}</b></div>
   </section>
 }

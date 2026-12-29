@@ -18,6 +18,13 @@ test('month navigation crosses year boundaries', () => {
   assert.equal(shift('2024-12', 1), '2025-01')
 })
 
+test('CSV preserves transaction direction and paise', () => {
+  const receipt = {title:'Work', spentOn:'2025-01-02', paise:2505, category:'Services', payment:'Bank', note:'', income:true}
+  const csv = expenseCsv([receipt, {...receipt, income:false, category:'Office'}], 'HQ')
+  assert.match(csv, /"Income".*"25.05"/)
+  assert.match(csv, /"Expense".*"25.05"/)
+})
+
 test('CSV exports the full month, quotes fields and guards formulas', () => {
   const rows = Array.from({length: 61}, (_, index) => ({
     title: 'Bill "' + index + '"', spentOn: '2025-01-01', payment: 'UPI', category: 'Food',

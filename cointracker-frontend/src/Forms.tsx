@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowRight, Building2, Check, ChevronLeft, ChevronRight, Eye, EyeOff, LockKeyhole, PlusSquare, Share, Trash2, X } from 'lucide-react'
-import { api, categories, categoryList, currentMonth, dateText, message, money, paymentList, shift, today, toPaise } from './ledger'
+import { ArrowRight, Building2, ChevronLeft, ChevronRight, Eye, EyeOff, LockKeyhole, Trash2, X } from 'lucide-react'
+import { InstallButton } from './InstallButton'
+import { api, categories, expenseCategories, incomeCategories, currentMonth, dateText, message, money, paymentList, shift, today, toPaise } from './ledger'
 import type { Category, Expense, Payment } from './ledger'
 
 export function Brand() {
@@ -26,12 +27,11 @@ export function Dialog({ title, close, children, busy }: {title:string; close:()
   </dialog>
 }
 
-export function Login({ refresh, install }: {refresh:()=>Promise<void>; install:()=>void}) {
+export function Login({ refresh }: {refresh:()=>Promise<void>}) {
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const [visible,setVisible] = useState(false)
   const [signup,setSignup] = useState(false)
-  const installed = window.matchMedia('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true)
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
@@ -56,7 +56,7 @@ export function Login({ refresh, install }: {refresh:()=>Promise<void>; install:
   return <main className="welcome"><div className="panel welcome-box">
     <Brand/>
     <h1>{signup ? 'Create your account' : 'Welcome back'}</h1>
-    <p>{signup ? 'Next, you’ll name your first organization.' : 'Sign in to manage your expenses.'}</p>
+    <p>{signup ? 'Next, you’ll name your first organization.' : 'Sign in to manage your transactions.'}</p>
     <form onSubmit={login}>
       <label>Username<input name="username" autoCapitalize="none" spellCheck={false} autoCorrect="off"
         placeholder="Enter username" autoComplete="username" maxLength={40} required
@@ -72,24 +72,11 @@ export function Login({ refresh, install }: {refresh:()=>Promise<void>; install:
       {error && <p role="alert">{error}</p>}
       <button className="primary wide" disabled={busy}>{busy?'Please wait…':signup?'Create account':'Sign in'} <ArrowRight size={18}/></button>
     </form>
-    <button className="link install-link" disabled={busy} onClick={()=>{setSignup(!signup);setError('')}}>
+    <button className="link switch-login" disabled={busy} onClick={()=>{setSignup(!signup);setError('')}}>
       {signup ? 'Already registered? Sign in' : 'Create an account'}
     </button>
-    {!installed && <button className="install-link install" onClick={install}><PlusSquare size={17}/>Add to Home Screen</button>}
+    <InstallButton disabled={busy}/>
   </div></main>
-}
-
-export function Install() {
-  const installed = window.matchMedia('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true)
-  return installed ? <p>CoinTracker is already running as an app.</p> : <>
-    <p className="muted">On your iPhone, open this page in Safari.</p>
-    <ol className="steps">
-      <li><Share/>Tap Share in the Safari menu.</li>
-      <li><PlusSquare/>Choose Add to Home Screen.</li>
-      <li><Check/>Turn on Open as Web App if shown, then tap Add.</li>
-    </ol>
-    <p className="muted">Open CoinTracker from your Home Screen and sign in. You’ll need an internet connection to record expenses.</p>
-  </>
 }
 
 export function OrgForm({ name, save, error, busy }: {name?:string; save:(value:string)=>void; error:string; busy:boolean}) {
@@ -123,10 +110,11 @@ export function MonthPicker({ month, choose }: {month:string; choose:(value:stri
   </>
 }
 
-export function EntryForm({ org, entry, month, busy, error, save, remove }: {
-  org:string; entry?:Expense; month:string; busy:boolean; error:string;
+export function EntryForm({ org, entry, income = entry?.income ?? false, month, busy, error, save, remove }: {
+  org:string; entry?:Expense; income?:boolean; month:string; busy:boolean; error:string;
   save:(item:Expense)=>void; remove:(item:Expense)=>void
 }) {
+  const kind = income ? 'income' : 'expense'
   const [id] = useState(()=>entry?.id ?? crypto.randomUUID())
   const [amount, setAmount] = useState(entry ? (entry.paise/100).toString() : '')
   const [title, setTitle] = useState(entry?.title ?? '')
@@ -138,36 +126,36 @@ export function EntryForm({ org, entry, month, busy, error, save, remove }: {
   const [confirm,setConfirm] = useState(false)
   const paise = toPaise(amount)
   if (confirm && entry) return <div className="confirm">
-    <p>Move <strong>{entry.title} ({money(entry.paise)})</strong> to deleted expenses? You can restore it in Settings.</p>
+    <p>Move <strong>{entry.title} ({money(entry.paise)})</strong> to deleted transactions? You can restore it in Settings.</p>
     {error && <p role="alert">{error}</p>}
-    <button className="danger wide" disabled={busy} onClick={()=>remove(entry)}>Delete expense</button>
+    <button className="danger wide" disabled={busy} onClick={()=>remove(entry)}>Delete {kind}</button>
     <button className="link wide" disabled={busy} onClick={()=>setConfirm(false)}>Cancel</button>
   </div>
   return <form className="entry" onSubmit={e=>{
     e.preventDefault()
-    if (paise && !busy) save({id, paise, title:title.trim() || category, category, payment, spentOn:date, note:note.trim(), revision:entry?.revision ?? 0})
+    if (paise && !busy) save({id, income, paise, title:title.trim() || category, category, payment, spentOn:date, note:note.trim(), revision:entry?.revision ?? 0})
   }}>
     <span className="org-label"><Building2 size={15}/>{org}</span>
     <label className="amount"><span>₹</span><input aria-label="Amount in rupees" inputMode="decimal" data-focus
       value={amount} placeholder="0" maxLength={13} onChange={e=>setAmount(e.target.value.replace(',','.'))} required/></label>
     {amount && !paise && <p role="alert">Enter a positive amount with up to 9 digits and 2 decimal places.</p>}
-    <label>What was it for?<input placeholder="e.g. Petrol or team lunch" value={title} maxLength={100} onChange={e=>setTitle(e.target.value)}/></label>
-    <fieldset><legend>Category</legend>
-      <div className="chips">{categoryList.map(key=>{
+    <label>{income ? 'Where did it come from?' : 'What was it for?'}<input placeholder={income ? 'e.g. Client invoice' : 'e.g. Petrol or team lunch'} value={title} maxLength={100} onChange={e=>setTitle(e.target.value)}/></label>
+    <fieldset><legend>{income ? 'Source' : 'Category'}</legend>
+      <div className="chips">{(income ? incomeCategories : expenseCategories).map(key=>{
         const Icon = categories[key].icon
         return <button type="button" key={key} aria-pressed={key===category} onClick={()=>setCategory(key)}><Icon size={16}/>{key}</button>
       })}</div>
     </fieldset>
-    <fieldset><legend>Paid by</legend><div className="methods">{paymentList.map(key=>
+    <fieldset><legend>{income ? 'Received via' : 'Paid by'}</legend><div className="methods">{paymentList.map(key=>
       <button type="button" key={key} aria-pressed={key===payment} onClick={()=>setPayment(key)}>{key}</button>)}</div>
     </fieldset>
     <label>Date<input type="date" min="2000-01-01" max={today()} value={date} onChange={e=>setDate(e.target.value)} required/></label>
     <details open={!!entry?.note}><summary>Note (optional)</summary><textarea aria-label="Note" value={note}
       maxLength={400} onChange={e=>setNote(e.target.value)}/></details>
     {error && <p role="alert">{error}</p>}
-    <div className="actions">{entry && <button className="icon delete" type="button" aria-label="Delete expense" disabled={busy}
+    <div className="actions">{entry && <button className="icon delete" type="button" aria-label={'Delete ' + kind} disabled={busy}
       onClick={()=>setConfirm(true)}><Trash2 size={20}/></button>}
-      <button className="primary" disabled={!paise || busy}>{busy ? 'Saving…' : entry ? 'Save changes' : 'Save expense'}</button>
+      <button className="primary" disabled={!paise || busy}>{busy ? 'Saving…' : entry ? 'Save changes' : 'Save ' + kind}</button>
     </div>
   </form>
 }
