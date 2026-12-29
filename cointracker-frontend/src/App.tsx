@@ -4,7 +4,7 @@ import { Building2, CalendarDays, ChartPie, Check, ChevronDown, ChevronRight, Cl
 import { api, currentMonth, dateText, download, message, money, SignedOut } from './ledger'
 import type { Category, Expense, MonthlySummary, Org, Session, Statement } from './ledger'
 import { Brand, Dialog, EntryForm, Login, MonthPicker, OrgForm } from './Forms'
-import { InstallButton } from './InstallButton'
+import { InstallButton, SafariShortcut } from './InstallButton'
 import { Expenses, ExpenseList, Reports, Summary } from './Overview'
 
 const pages = {Overview:LayoutDashboard, Transactions:ReceiptText, Reports:ChartPie}
@@ -203,7 +203,9 @@ export function App() {
         <InstallButton compact disabled={busy}/>
         <button className="icon settings" aria-label="Settings" onClick={()=>show('Settings')}><Settings size={21}/></button>
       </div>
-    </div></header>
+    </div>
+      <SafariShortcut/>
+    </header>
     {!online && <div className="offline"><CloudOff size={17}/>Offline. Reconnect before saving.</div>}
     {!org ? <main className="welcome setup"><div className="panel welcome-box">
       <span className="tile Office"><Building2/></span><h1>Create an organization</h1>

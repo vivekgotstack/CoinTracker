@@ -148,7 +148,14 @@ textarea{resize:vertical;min-height:78px}
 .welcome-box .tile{width:50px;height:50px;border-radius:16px}
 .switch-login,.welcome-box .install{margin-top:10px;width:100%;min-height:45px}
 .install{color:var(--blue);font-weight:600}
-.apple-install{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;font-size:13px}
+.safari-shortcut,.apple-install,.apple-install span{display:flex;align-items:center;justify-content:center;gap:4px}
+.safari-shortcut{background:#edf2ff;padding-left:10px}
+.safari-shortcut .icon{min-height:44px;color:#42577c}
+.apple-install{flex-wrap:wrap;padding:10px 0;font-size:13px;line-height:1.45;color:#42577c}
+.apple-install span{white-space:nowrap}
+.apple-install svg{color:var(--blue)}
+.safari-shortcut .apple-install{font-size:clamp(11px,3.2vw,13px);gap:2px}
+.apple-install+.toast,.install+.toast{overflow-wrap:anywhere}
 .welcome-box .install,.account .install{background:#edf2ff;border-radius:11px}
 .account .install{min-height:44px;flex:none;gap:6px;padding-inline:12px;margin-left:auto}
 .account .install+.settings{margin-left:0}
